@@ -18,6 +18,13 @@ export function pickImage() {
   });
 }
 
+/** Distance between neighbouring marks: the median of the distances to the nearest one. Null for a single mark. */
+export function markSpacing(points) {
+  if (points.length < 2) return null;
+  const nearest = points.map((p) => Math.min(...points.filter((q) => q !== p).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))).sort((a, b) => a - b);
+  return nearest[nearest.length >> 1];
+}
+
 /**
  * Full-screen markup.
  * @param {object} project  page with {paper, entries}
@@ -64,7 +71,7 @@ export async function markup(project, imageBlob, fresh) {
       },
     });
     // test hook (tests/markup only): drive taps in image coordinates
-    if ("__mpDebug" in window) window.__mpDebug = { tapImage: (ix, iy) => onTap(...stageApi.toScr(ix, iy)), zoom: (k) => stageApi.zoom(k), entries: () => entries, paper: () => paper, turn, finish: () => finish(true) };
+    if ("__mpDebug" in window) window.__mpDebug = { toScr: stageApi.toScr, tapImage: (ix, iy) => onTap(...stageApi.toScr(ix, iy)), zoom: (k) => stageApi.zoom(k), entries: () => entries, paper: () => paper, turn, finish: () => finish(true) };
 
     function turn() {
       const { w, h: height } = src;
@@ -76,16 +83,27 @@ export async function markup(project, imageBlob, fresh) {
       stageApi.setSource(canvas);
     }
 
-    function sampleAt(ix, iy, rScreen) {
-      const r = Math.max(2, Math.round(rScreen / stageApi.view.s));
-      const x0 = Math.max(0, Math.round(ix - r)), y0 = Math.max(0, Math.round(iy - r));
-      const w = Math.min(src.w - x0, 2 * r + 1), hh = Math.min(src.h - y0, 2 * r + 1);
-      return src.ctx.getImageData(x0, y0, Math.max(1, w), Math.max(1, hh)).data;
+    /** Pixels around a point of the picture, r pixels each way, cut at the picture's edges. */
+    function patch([ix, iy], r) {
+      const x = Math.floor(ix), y = Math.floor(iy);
+      const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r);
+      return src.ctx.getImageData(x0, y0, Math.min(src.w, x + r + 1) - x0, Math.min(src.h, y + r + 1) - y0).data;
     }
-    function recolor(e) {
-      if (!e.rgb) return;
-      e.lab = rgbToLab(e.rgb, paper.rgb).map((v) => Math.round(v * 10) / 10);
-      e.hex = labToHex(e.lab);
+    const underFinger = () => Math.max(2, Math.round(14 / stageApi.view.s));
+    /**
+     * Read the colours of all marks. The patch must fit into a square whatever the zoom is, otherwise neighbours and
+     * the picture win; the size of a square is known from the distance between the marks, so every new mark rereads all.
+     */
+    function readColors() {
+      if (!paper) return;
+      const marked = entries.filter((e) => e.pos);
+      const spacing = markSpacing(marked.map((e) => e.pos));
+      const r = spacing ? Math.max(2, Math.round(spacing * 0.35)) : underFinger();
+      for (const e of marked) {
+        e.rgb = swatchColor(patch(e.pos, r), paper.rgb);
+        e.lab = rgbToLab(e.rgb, paper.rgb).map((v) => Math.round(v * 10) / 10);
+        e.hex = labToHex(e.lab);
+      }
     }
 
     function onTap(px, py) {
@@ -94,16 +112,16 @@ export async function markup(project, imageBlob, fresh) {
       const hit = entries.find((e) => { if (!e.pos) return false; const [sx, sy] = stageApi.toScr(e.pos[0], e.pos[1]); return Math.hypot(sx - px, sy - py) < 18; });
       if (hit) { selected = hit === selected ? null : hit; render(); return; }
       if (!paper) {
-        paper = { rgb: paperColor(sampleAt(ix, iy, 14)), pos: [ix, iy] };
-        entries.forEach(recolor);
+        paper = { rgb: paperColor(patch([ix, iy], underFinger())), pos: [ix, iy] };
+        readColors();
         render();
         return;
       }
       const label = nextLabel(entries.map((e) => e.label));
       const prev = keepPicks.get(label);
-      const e = { id: prev?.id || uid(), label, rgb: swatchColor(sampleAt(ix, iy, 14), paper.rgb), pos: [ix, iy], pick: prev?.pick || null, done: prev?.done || false };
-      recolor(e);
+      const e = { id: prev?.id || uid(), label, rgb: null, pos: [ix, iy], pick: prev?.pick || null, done: prev?.done || false };
       entries.push(e);
+      readColors();
       selected = null;
       render();
     }
@@ -148,6 +166,7 @@ export async function markup(project, imageBlob, fresh) {
       resolve({ paper, turns, entries: entries.map(({ id, label, rgb, pos, lab, hex, pick, done }) => ({ id, label, rgb, pos, lab, hex, pick: pick || null, done: !!done })) });
     }
 
-    requestAnimationFrame(() => { stageApi.fit(); render(); });
+    readColors(); // marks read by an earlier version with a too wide patch are corrected by just opening the markup
+    render();
   });
 }

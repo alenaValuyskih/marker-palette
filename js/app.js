@@ -6,7 +6,7 @@ import { markup, pickImage } from "./legend.js";
 import { downscale, turnImage, turnPoint, blobUrl, revokeBlobUrls } from "./images.js";
 import { openImageViewer } from "./viewer.js";
 
-const VERSION = 5; // the same number as in sw.js
+const VERSION = 6; // the same number as in sw.js
 
 const app = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
@@ -446,6 +446,7 @@ const markLegend = (p, picture, source, fresh) => undisturbed(async () => {
     }
     Object.assign(p, legend, { legendSource: source });
     await saveProject(p);
+    await refreshMemory(p);
   }
   viewPage(p.id);
 });
@@ -537,6 +538,31 @@ function moveToBook(p) {
 // ---------------------------------------------------------------- picking a marker
 const pickKey = (p, e) => `${p.id}:${e.id}`;
 
+/** Remember the marker chosen for a legend colour: later pages with a similar colour offer it. */
+async function remember(p, e, ts = Date.now()) {
+  const rec = { id: pickKey(p, e), lab: e.lab, markerId: e.pick.markerId || null, manual: e.pick.manual || null,
+    projectId: p.id, projectTitle: [bookOf(p.bookId)?.title, pageLabel(p)].filter(Boolean).join(", "), label: e.label, ts };
+  await db.put("picks", rec);
+  state.picks = state.picks.filter((x) => x.id !== rec.id).concat(rec);
+}
+
+async function forget(id) {
+  await db.del("picks", id);
+  state.picks = state.picks.filter((x) => x.id !== id);
+}
+
+/** After a new markup the choices of the page are remembered with the newly read colours, those of removed marks go. */
+async function refreshMemory(p) {
+  const old = new Map(state.picks.filter((x) => x.projectId === p.id).map((x) => [x.id, x]));
+  for (const e of p.entries) {
+    if (!e.pick || !e.lab) continue;
+    const id = pickKey(p, e);
+    await remember(p, e, old.get(id)?.ts);
+    old.delete(id);
+  }
+  for (const id of old.keys()) await forget(id);
+}
+
 function openPick(p, e) {
   const ui = { sets: null, dry: false, query: "" };
   const body = h("div");
@@ -567,10 +593,7 @@ function pickContent(p, e, ui, rerender) {
   const choose = async (pick) => {
     e.pick = pick;
     await saveProject(p);
-    const b = bookOf(p.bookId);
-    const rec = { id: pickKey(p, e), lab: e.lab, markerId: pick.markerId || null, manual: pick.manual || null,
-      projectId: p.id, projectTitle: [b?.title, pageLabel(p)].filter(Boolean).join(", "), label: e.label, ts: Date.now() };
-    if (e.lab) { await db.put("picks", rec); state.picks = state.picks.filter((x) => x.id !== rec.id).concat(rec); }
+    if (e.lab) await remember(p, e);
     closeSheet();
     viewPage(p.id);
   };
@@ -633,7 +656,7 @@ function pickContent(p, e, ui, rerender) {
   if (e.pick) {
     out.push(h("div", { class: "btn-row" }, h("button", { class: "btn danger wide", onclick: async () => {
       e.pick = null; await saveProject(p);
-      await db.del("picks", pickKey(p, e)); state.picks = state.picks.filter((x) => x.id !== pickKey(p, e));
+      await forget(pickKey(p, e));
       closeSheet(); viewPage(p.id);
     } }, "Убрать выбор")));
   }

@@ -26,6 +26,7 @@
 ```
 npm test                                      # цветовая математика, подбор, целостность библиотеки, повороты
 python tools/serve.py                         # локальный запуск: http://127.0.0.1:8765/?demo=1
+node tests/touch.test.mjs <out> light|pinch|turn [port]   # разметка легенды настоящими касаниями (сервер запущен)
 node tools/shoot.mjs <out> <profile> tests/shots_v4_menus.json [port]   # скриншоты в эмуляции iPhone (Edge headless)
 ```
 

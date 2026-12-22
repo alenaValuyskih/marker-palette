@@ -15,6 +15,8 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let view = { s: 1, x: 0, y: 0 };
   let fitScale = 1;
+  let fitted = true; // the whole picture is shown: nobody has zoomed or moved it yet
+  let size = { w: 0, h: 0 };
 
   const api = {
     get view() { return view; },
@@ -24,15 +26,30 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
     /** Show another picture (the same one turned) on this stage. */
     setSource(next) { src = next; fit(); },
     zoom(k, cx, cy) { zoomAt(k, cx ?? stage.clientWidth / 2, cy ?? stage.clientHeight / 2); },
-    destroy() { window.removeEventListener("resize", fit); canvas.remove(); },
+    destroy() { observer.disconnect(); canvas.remove(); },
   };
 
   function fit() {
+    fitScale = Math.min(size.w / src.width, size.h / src.height);
+    view = { s: fitScale, x: (size.w - src.width * fitScale) / 2, y: (size.h - src.height * fitScale) / 2 };
+    fitted = true;
+    draw();
+  }
+
+  /**
+   * The canvas must always be as large as the stage it is shown in. The stage changes whenever a hint or buttons
+   * appear around it; a canvas left at the old size is squeezed on the screen and touches miss what is drawn.
+   */
+  function resize() {
     const r = stage.getBoundingClientRect();
-    canvas.width = Math.round(r.width * dpr);
-    canvas.height = Math.round(r.height * dpr);
-    fitScale = Math.min(r.width / src.width, r.height / src.height);
-    view = { s: fitScale, x: (r.width - src.width * fitScale) / 2, y: (r.height - src.height * fitScale) / 2 };
+    if (!r.width || !r.height) return;
+    const was = size;
+    size = { w: r.width, h: r.height };
+    canvas.width = Math.round(size.w * dpr);
+    canvas.height = Math.round(size.h * dpr);
+    if (fitted) return fit();
+    fitScale = Math.min(size.w / src.width, size.h / src.height);
+    view.x += (size.w - was.w) / 2; view.y += (size.h - was.h) / 2; // the middle stays in the middle
     draw();
   }
 
@@ -48,6 +65,7 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
     const s = Math.min(Math.max(view.s * k, fitScale * 0.5), fitScale * 40);
     const kk = s / view.s;
     view = { s, x: cx - (cx - view.x) * kk, y: cy - (cy - view.y) * kk };
+    fitted = false;
     draw();
   }
 
@@ -77,7 +95,7 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
     } else {
       const [x, y] = [ev.offsetX, ev.offsetY];
       if (Math.hypot(x - gesture.start[0], y - gesture.start[1]) > 8) gesture.tap = false;
-      if (!gesture.tap) { view.x += x - gesture.last[0]; view.y += y - gesture.last[1]; draw(); }
+      if (!gesture.tap) { view.x += x - gesture.last[0]; view.y += y - gesture.last[1]; fitted = false; draw(); }
       gesture.last = [x, y];
     }
   });
@@ -100,7 +118,8 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
   stage.addEventListener("pointerup", end);
   stage.addEventListener("pointercancel", end);
   stage.addEventListener("wheel", (ev) => { ev.preventDefault(); zoomAt(Math.exp(-ev.deltaY * 0.0015), ev.offsetX, ev.offsetY); }, { passive: false });
-  window.addEventListener("resize", fit);
+  const observer = new ResizeObserver(resize); // calls once at the start, then on every change, before it is painted
+  observer.observe(stage);
   return api;
 }
 
@@ -120,5 +139,4 @@ export async function openImageViewer(blob, title, onTurn) {
     stage);
   document.body.append(root);
   const api = panZoomStage(stage, canvas, { doubleTapZoom: true });
-  requestAnimationFrame(() => api.fit());
 }
