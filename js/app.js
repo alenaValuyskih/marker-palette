@@ -6,6 +6,8 @@ import { markup, pickImage } from "./legend.js";
 import { downscale, turnImage, turnPoint, blobUrl, revokeBlobUrls } from "./images.js";
 import { openImageViewer } from "./viewer.js";
 
+const VERSION = 5; // the same number as in sw.js
+
 const app = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
 
@@ -112,12 +114,16 @@ function setTab(name) {
   }
 }
 
+let shownHash = null;
+
+/** Put a screen on. A redraw of the same screen (a mark ticked, a marker chosen) keeps the scroll position. */
 function screen(tab, header, ...body) {
   const main = h("main", {}, ...body);
   revokeBlobUrls(new Set([...header.querySelectorAll("img"), ...main.querySelectorAll("img")].map((i) => i.src)));
   setTab(tab);
   app.replaceChildren(header, main);
-  window.scrollTo(0, 0);
+  if (location.hash !== shownHash) window.scrollTo(0, 0);
+  shownHash = location.hash;
 }
 
 function progressStrip(p) {
@@ -226,13 +232,13 @@ function editCover(b) {
   );
 }
 
-async function attachCover(b) {
+const attachCover = (b) => undisturbed(async () => {
   const pic = await pickPicture(1200);
   if (!pic) return;
   b.cover = pic.full; b.coverThumb = pic.thumb;
   await saveBook(b);
   viewBook(b.id);
-}
+});
 
 const turnCover = (b) => queueTurn(async () => {
   const { blob } = await turnImage(b.cover, 1);
@@ -278,6 +284,26 @@ async function newPage(b) {
 }
 
 // ---------------------------------------------------------------- one page
+const pictures = new WeakMap();
+
+/** Image element of a stored picture. A redraw moves the loaded element instead of loading it again, so nothing jumps. */
+function pictureImg(blob, alt) {
+  let img = pictures.get(blob);
+  if (!img?.isConnected) { img = h("img", { src: blobUrl(blob), alt }); pictures.set(blob, img); }
+  return img;
+}
+
+/** Picture of a page: a tap opens it full screen, the round button turns it. */
+function pictureCard(p, key, name, caption) {
+  const turn = () => turnPicture(p, key);
+  return h("figure", { class: "pic" },
+    h("div", { class: "answer-box" },
+      h("button", { class: "answer", onclick: () => openImageViewer(p[key], pageLabel(p), turn), "aria-label": "Открыть: " + name },
+        pictureImg(p[key], name + ": " + pageLabel(p))),
+      turnButton(turn)),
+    caption ? h("figcaption", { class: "meta" }, caption) : null);
+}
+
 function viewPage(id) {
   const p = state.projects.find((x) => x.id === id);
   if (!p) { location.hash = "#/"; return; }
@@ -291,12 +317,15 @@ function viewPage(id) {
     h("p", { class: "subtitle" }, p.entries.length ? `Закрашено ${done} из ${p.entries.length}` : "Легенды пока нет"),
     p.entries.length ? progressStrip(p) : null);
 
-  const picture = p.answer instanceof Blob
-    ? h("div", { class: "answer-box" },
-      h("button", { class: "answer", onclick: () => openImageViewer(p.answer, pageLabel(p), () => turnAnswer(p)), "aria-label": "Открыть готовую картинку" },
-        h("img", { src: blobUrl(p.answer), alt: "Готовая картинка: " + pageLabel(p) })),
-      turnButton(() => turnAnswer(p)))
-    : h("button", { class: "answer-add", onclick: () => attachAnswer(p) }, "Добавить готовую картинку");
+  const hasAnswer = p.answer instanceof Blob, hasResult = p.result instanceof Blob;
+  const finished = p.entries.length > 0 && done === p.entries.length;
+  const picture = h("div", { class: "pics" + (hasAnswer && hasResult ? " two" : "") },
+    hasAnswer
+      ? pictureCard(p, "answer", "Готовая картинка", hasResult ? "Как задумано" : null)
+      : h("button", { class: "answer-add", onclick: () => attachAnswer(p) }, "Добавить готовую картинку"),
+    hasResult
+      ? pictureCard(p, "result", "Фото результата", "Что получилось")
+      : finished ? h("button", { class: "answer-add", onclick: () => attachResult(p) }, "Добавить фото того, что получилось") : null);
 
   if (!p.entries.length) {
     return screen("projects", header, picture, h("div", { class: "empty-state", style: { paddingTop: "8px" } },
@@ -312,7 +341,7 @@ function viewPage(id) {
   const rows = p.entries.map((e) => {
     const t = pickTitle(e.pick);
     const check = h("button", { class: "check", "aria-pressed": e.done ? "true" : "false", "aria-label": e.done ? "Снять отметку" : "Отметить закрашенным",
-      onclick: async (ev) => { ev.stopPropagation(); e.done = !e.done; await saveProject(p); viewPage(p.id); } });
+      onclick: (ev) => { ev.stopPropagation(); toggleDone(p, e); } });
     return h("div", { class: "row" + (e.done ? " done" : ""), role: "button", tabindex: "0",
       onclick: () => openPick(p, e), onkeydown: (ev) => { if (ev.key === "Enter") openPick(p, e); } },
       legendSquare(e),
@@ -328,6 +357,14 @@ function viewPage(id) {
   if (qs.has("demo") && qs.get("pick")) { const e = p.entries.find((x) => x.id === qs.get("pick")); if (e) openPick(p, e); }
 }
 
+async function toggleDone(p, e) {
+  e.done = !e.done;
+  await saveProject(p);
+  viewPage(p.id);
+  // the last mark: show the offer to add a photo of the result, it is at the top
+  if (e.done && !p.result && p.entries.every((x) => x.done)) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 async function editPage(p) {
   const v = await form("Страница", pageFields(p), "Сохранить", (x) => x.page || x.name);
   if (!v) return;
@@ -336,12 +373,12 @@ async function editPage(p) {
 }
 
 /** Pick a picture and make its stored copies. Call straight from a tap: the photo picker needs the user gesture. */
-async function pickPicture(maxSide) {
+async function pickPicture(maxSide, withThumb = true) {
   const file = await pickImage();
   if (!file) return null;
   toast("Сохраняю картинку…", 1200);
   try {
-    return { full: await downscale(file, maxSide, 0.85), thumb: await downscale(file, 360, 0.8) };
+    return { full: await downscale(file, maxSide, 0.85), thumb: withThumb ? await downscale(file, 360, 0.8) : null };
   } catch {
     toast("Не получилось открыть эту картинку", 4000);
     return null;
@@ -349,31 +386,45 @@ async function pickPicture(maxSide) {
 }
 
 /** Finished picture of the page. */
-async function attachAnswer(p) {
+const attachAnswer = (p) => undisturbed(async () => {
   const pic = await pickPicture(2000);
   if (!pic) return;
   p.answer = pic.full; p.answerThumb = pic.thumb;
   await saveProject(p);
   viewPage(p.id);
-}
+});
+
+/** Photo of the coloured page: what came out of it. */
+const attachResult = (p) => undisturbed(async () => {
+  const pic = await pickPicture(2000, false);
+  if (!pic) return;
+  p.result = pic.full;
+  await saveProject(p);
+  viewPage(p.id);
+});
 
 let turning = Promise.resolve();
 
 /** Picture turns run one after another: quick repeated taps all count and never overlap. */
 function queueTurn(job) {
-  turning = turning.then(job).catch(() => toast("Не получилось повернуть картинку", 4000));
+  turning = turning.then(() => undisturbed(job)).catch(() => toast("Не получилось повернуть картинку", 4000));
   return turning;
 }
 
-/** Turn the finished picture a quarter clockwise; a legend marked up on it turns along. */
-const turnAnswer = (p) => queueTurn(async () => {
-  const { blob, w, h: height } = await turnImage(p.answer, 1);
-  const thumb = await downscale(blob, 360, 0.8);
-  p.answer = blob; p.answerThumb = thumb;
-  if (p.legendSource === "answer") {
-    if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
-    for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
+/**
+ * Turn a picture of the page a quarter clockwise; a legend marked up on the finished picture turns along.
+ * @param {"answer"|"result"} key
+ */
+const turnPicture = (p, key) => queueTurn(async () => {
+  const { blob, w, h: height } = await turnImage(p[key], 1);
+  if (key === "answer") {
+    p.answerThumb = await downscale(blob, 360, 0.8);
+    if (p.legendSource === "answer") {
+      if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
+      for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
+    }
   }
+  p[key] = blob;
   await saveProject(p);
   if (location.hash === "#/p/" + p.id) viewPage(p.id);
 });
@@ -383,7 +434,7 @@ const turnAnswer = (p) => queueTurn(async () => {
  * so that the marks stay on their squares.
  * @param {"photo"|"answer"} source  what the picture is: a legend photo or the finished picture
  */
-async function markLegend(p, picture, source, fresh) {
+const markLegend = (p, picture, source, fresh) => undisturbed(async () => {
   const res = await markup(p, picture, fresh);
   if (res) {
     const { turns, ...legend } = res;
@@ -397,12 +448,12 @@ async function markLegend(p, picture, source, fresh) {
     await saveProject(p);
   }
   viewPage(p.id);
-}
+});
 
-async function legendFromPhoto(p) {
+const legendFromPhoto = (p) => undisturbed(async () => {
   const file = await pickImage();
   if (file) await markLegend(p, await downscale(file, 2400, 0.85), "photo", true);
-}
+});
 
 async function legendFromAnswer(p) {
   await turning;
@@ -425,7 +476,7 @@ async function addManual(p) {
   viewPage(p.id);
 }
 
-/** Groups of the page's burger menu: legend, finished picture, the page itself. */
+/** Groups of the page's burger menu: legend, finished picture, photo of the result, the page itself. */
 function pageMenu(p) {
   const canEdit = (p.legendSource === "answer" && p.answer) || p.image;
   const marked = p.entries.length > 0;
@@ -436,9 +487,13 @@ function pageMenu(p) {
       { label: marked ? "Разметить заново по новому фото" : "Сфотографировать легенду", run: () => legendFromPhoto(p) },
       { label: "Добавить метку без фото", run: () => addManual(p) },
     ], [
-      p.answer && { label: "Повернуть картинку", run: () => turnAnswer(p) },
+      p.answer && { label: "Повернуть картинку", run: () => turnPicture(p, "answer") },
       { label: p.answer ? "Заменить готовую картинку" : "Добавить готовую картинку", run: () => attachAnswer(p) },
       p.answer && { label: "Убрать готовую картинку", danger: true, run: () => removeAnswer(p) },
+    ], [
+      p.result && { label: "Повернуть фото результата", run: () => turnPicture(p, "result") },
+      { label: p.result ? "Заменить фото результата" : "Добавить фото результата", run: () => attachResult(p) },
+      p.result && { label: "Убрать фото результата", danger: true, run: () => removeResult(p) },
     ], [
       { label: "Номер и название", run: () => editPage(p) },
       state.books.length > 1 && { label: "Перенести в другой том", run: () => moveToBook(p) },
@@ -450,6 +505,14 @@ function pageMenu(p) {
 async function removeAnswer(p) {
   if (p.legendSource === "answer" && p.entries.length && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
   p.answer = null; p.answerThumb = null;
+  await saveProject(p);
+  viewPage(p.id);
+}
+
+async function removeResult(p) {
+  // a photo taken right from the picker may exist only here
+  if (!(await confirmSheet("Убрать фото результата?", "Если его нет в галерее телефона, вернуть его будет неоткуда.", "Убрать", true))) return;
+  p.result = null;
   await saveProject(p);
   viewPage(p.id);
 }
@@ -620,8 +683,10 @@ async function viewBackup() {
       const data = JSON.parse(await f.text());
       const n = data.projects?.length ?? 0;
       if (!(await confirmSheet("Загрузить копию?", `Всё, что сейчас в приложении, заменится копией от ${new Date(data.exported).toLocaleString("ru-RU")} (страниц: ${n}).`, "Заменить", true))) return;
-      await db.importAll(data);
-      await loadAll(); await syncLibrary(); await loadAll(); await migrateOrphans();
+      await undisturbed(async () => {
+        await db.importAll(data);
+        await loadAll(); await syncLibrary(); await loadAll(); await migrateOrphans();
+      });
       toast("Копия загружена");
       viewBackup();
     } catch (err) { toast("Не получилось: " + err.message, 4000); }
@@ -638,6 +703,7 @@ async function viewBackup() {
       stat("Страниц", String(state.projects.length)),
       stat("Запомненных выборов", String(state.picks.length)),
       stat("Маркеров в библиотеке", String(state.markers.length)),
+      stat("Версия приложения", String(VERSION)),
       stat("Версия библиотеки", state.libraryVersion || "нет"),
       stat("Защита от очистки", state.persisted ? "включена" : "нет")),
     h("div", { class: "btn-row" }, h("button", { class: "btn wide", onclick: async () => {
@@ -659,6 +725,44 @@ async function exportBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+// ---------------------------------------------------------------- updates
+let jobs = 0;
+let updateReady = false;
+
+/** Run a job the app must not restart in the middle of: picking, marking up, turning or saving a picture. */
+async function undisturbed(job) {
+  jobs++;
+  try { return await job(); } finally { jobs--; applyUpdate(); }
+}
+
+/** Restart into the installed new version, unless something is open or being typed: then at the next quiet moment. */
+function applyUpdate() {
+  if (!updateReady || jobs || document.querySelector(".sheet, .menu, .markup") || document.activeElement instanceof HTMLInputElement) return;
+  updateReady = false;
+  location.reload();
+}
+
+async function keepUpdated() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  let controlled = !!sw.controller; // false on the very first visit: the page is as new as the worker
+  sw.addEventListener("controllerchange", () => { updateReady = controlled; controlled = true; applyUpdate(); });
+  window.addEventListener("hashchange", applyUpdate);
+  const reg = await sw.register("sw.js").catch(() => null);
+  // an app on the home screen is often resumed, not started: look for a new version then as well
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    applyUpdate();
+    reg?.update().catch(() => {});
+  });
+}
+
+function announceVersion() {
+  const last = localStorage.getItem("version");
+  localStorage.setItem("version", String(VERSION));
+  if (last !== String(VERSION) && state.books.length) toast(`Маркерница обновилась: версия ${VERSION}`, 4000);
+}
+
 // ---------------------------------------------------------------- start
 async function start() {
   await db.openDB();
@@ -668,8 +772,9 @@ async function start() {
   await migrateOrphans();
   window.addEventListener("hashchange", route);
   route();
+  announceVersion();
+  keepUpdated();
   state.persisted = await db.requestPersistence();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
 async function loadDemo() {

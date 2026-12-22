@@ -1,13 +1,25 @@
-// Offline shell: serve from cache at once, refresh the cache in the background.
-const CACHE = "markernitsa-v4";
+// Offline shell. One version = one cache, filled once at install and never changed afterwards:
+// files of different versions must not meet on the device. Raise VERSION here and in js/app.js for every release.
+const VERSION = 5;
+const CACHE = "markernitsa-v" + VERSION;
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/app.js", "js/ui.js", "js/store.js", "js/color.js", "js/match.js", "js/legend.js", "js/images.js", "js/viewer.js",
   "data/library.json", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
 ];
 
+/** GitHub Pages lets browsers reuse files for 10 minutes: past that cache, or a new version gets filled with old files. */
+async function fillCache() {
+  const cache = await caches.open(CACHE);
+  await Promise.all(SHELL.map(async (path) => {
+    const res = await fetch(`${path}?v=${VERSION}`, { cache: "reload" });
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    await cache.put(path, res);
+  }));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(fillCache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -22,13 +34,11 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const key = req.mode === "navigate" ? "./" : req;
-    const cached = await cache.match(key, { ignoreSearch: true });
-    const network = fetch(req).then((res) => {
-      if (res.ok) cache.put(key, res.clone());
-      return res;
-    }).catch(() => null);
-    if (cached) { event.waitUntil(network); return cached; }
-    return (await network) || new Response("Нет связи", { status: 503 });
+    const cached = await cache.match(req.mode === "navigate" ? "./" : req, { ignoreSearch: true });
+    // the only file that may be fresher than its version: the «Обновить библиотеку» button asks for it with cache: "reload"
+    const wantsFresh = req.cache === "reload" && new URL(req.url).pathname.endsWith("/data/library.json");
+    if (cached && !wantsFresh) return cached;
+    const fresh = await fetch(req).catch(() => null);
+    return fresh || cached || new Response("Нет связи", { status: 503 });
   })());
 });

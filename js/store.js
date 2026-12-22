@@ -5,7 +5,7 @@ const STORES = { kv: "key", sets: "id", markers: "id", books: "id", projects: "i
 /** Picture fields per store: kept as Blobs on the device, as data URLs in a backup. */
 const BLOB_KEYS = {
   books: ["cover", "coverThumb"],
-  projects: ["image", "answer", "answerThumb"],
+  projects: ["image", "answer", "answerThumb", "result"],
 };
 
 let dbPromise = null;

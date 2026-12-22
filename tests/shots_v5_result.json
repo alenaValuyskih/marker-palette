@@ -1,0 +1,25 @@
+[
+  {
+    "after": 400,
+    "url": "http://127.0.0.1:8765/?demo=1#/",
+    "name": "v5_0_load",
+    "ready": "main a.row",
+    "eval": "location.hash = '#/p/demo10'",
+    "wait": 300
+  },
+  {
+    "after": 400,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "name": "v5_1_result",
+    "evalFile": "result_flow.js",
+    "wait": 300,
+    "print": true
+  },
+  {
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "after": 400,
+    "wait": 200,
+    "name": "v5_2_menu",
+    "eval": "document.querySelector('.burger').click()"
+  }
+]

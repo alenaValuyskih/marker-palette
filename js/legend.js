@@ -10,7 +10,9 @@ import { panZoomStage } from "./viewer.js";
 export function pickImage() {
   return new Promise((resolve) => {
     const input = h("input", { type: "file", accept: "image/*", class: "pickfile" });
-    input.addEventListener("change", () => { resolve(input.files?.[0] || null); input.remove(); }, { once: true });
+    const done = () => { resolve(input.files?.[0] || null); input.remove(); };
+    input.addEventListener("change", done, { once: true });
+    input.addEventListener("cancel", done, { once: true });
     document.body.append(input);
     input.click();
   });
