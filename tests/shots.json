@@ -1,0 +1,9 @@
+[
+  { "name": "1_projects", "url": "http://127.0.0.1:8765/?demo=1#/", "wait": 3000 },
+  { "name": "2_project", "url": "http://127.0.0.1:8765/?demo=1#/p/demo10" },
+  { "name": "3_pick", "url": "http://127.0.0.1:8765/?demo=1&pick=e5#/p/demo10" },
+  { "name": "4_pick_manual", "url": "http://127.0.0.1:8765/?demo=1&pick=e10#/p/demo10" },
+  { "name": "5_markers", "url": "http://127.0.0.1:8765/?demo=1#/markers/infiart" },
+  { "name": "6_backup", "url": "http://127.0.0.1:8765/?demo=1#/backup" },
+  { "name": "7_empty_project", "url": "http://127.0.0.1:8765/?demo=1#/", "eval": "(async()=>{const db=await import('./js/store.js');await db.put('projects',{id:'empty1',title:'Новая раскраска',created:1,updated:Date.now()+1e9,entries:[],paper:null,image:null});location.href='/?demo=1#/p/empty1';location.reload();})()", "after": 2500 }
+]

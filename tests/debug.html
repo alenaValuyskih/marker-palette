@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>debug</title></head>
+<body><pre id="log">start
+</pre>
+<script type="module">
+const log = (s) => { document.getElementById("log").textContent += s + "\n"; };
+window.addEventListener("error", (e) => log("ERROR " + e.message + " @" + e.filename + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => log("REJECT " + (e.reason?.stack || e.reason)));
+try {
+  log("import store");
+  const db = await import("../js/store.js");
+  log("openDB");
+  await Promise.race([db.openDB(), new Promise((_, r) => setTimeout(() => r(new Error("openDB timeout")), 3000))]);
+  log("openDB ok");
+  const res = await fetch("../data/library.json"); log("fetch " + res.status);
+  const lib = await res.json(); log("lib " + lib.markers.length);
+  await db.seedLibrary(lib); log("seed ok");
+  log("markers in db " + (await db.getAll("markers")).length);
+  log("import app modules");
+  await import("../js/ui.js"); log("ui ok");
+  await import("../js/match.js"); log("match ok");
+  await import("../js/legend.js"); log("legend ok");
+} catch (e) { log("CATCH " + (e.stack || e)); }
+log("done");
+</script></body></html>

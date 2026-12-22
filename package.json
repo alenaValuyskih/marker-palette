@@ -1,0 +1,9 @@
+{
+  "name": "marker-palette",
+  "private": true,
+  "type": "module",
+  "description": "Подбор акриловых маркеров под раскраски по номерам. Веб-приложение для экрана «Домой» на iPhone.",
+  "scripts": {
+    "test": "node tests/color.test.mjs"
+  }
+}

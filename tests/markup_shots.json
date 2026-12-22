@@ -1,0 +1,9 @@
+[
+  {
+    "name": "8_markup",
+    "url": "http://127.0.0.1:8765/?demo=1#/",
+    "print": true,
+    "after": 600,
+    "eval": "(async () => { window.__mpDebug = null; const { markup } = await import('./js/legend.js'); const blob = await (await fetch('tests/legend_photo.jpg')).blob(); window.__mpDone = markup({ id: 't', title: 't', entries: [] }, blob); await new Promise(r => setTimeout(r, 1200)); const d = window.__mpDebug; d.zoom(3); d.tapImage(1100, 255); for (let i = 0; i < 24; i++) { d.tapImage(120 + 1980 * i / 23, 203 - 61 * i / 23); } d.zoom(1/3); return JSON.stringify({ paper: d.paper().rgb, out: d.entries().map(e => e.label + ':' + e.lab.map(v => v.toFixed(0)).join(',')) }); })()"
+  }
+]

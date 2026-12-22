@@ -1,0 +1,592 @@
+{
+ "projects": [
+  {
+   "id": "demo10",
+   "title": "Белоснежка, стр. 10",
+   "created": 1797899925068,
+   "updated": 1797899925068,
+   "entries": [
+    {
+     "id": "e0",
+     "label": "1",
+     "rgb": [
+      32,
+      28,
+      23
+     ],
+     "pos": null,
+     "lab": [
+      10.4,
+      0.8,
+      4.0
+     ],
+     "hex": "#201c17",
+     "pick": {
+      "markerId": "infiart:S119"
+     },
+     "done": true
+    },
+    {
+     "id": "e1",
+     "label": "2",
+     "rgb": [
+      85,
+      83,
+      80
+     ],
+     "pos": null,
+     "lab": [
+      35.3,
+      0.2,
+      1.9
+     ],
+     "hex": "#555350",
+     "pick": {
+      "markerId": "infiart:B1111"
+     },
+     "done": true
+    },
+    {
+     "id": "e2",
+     "label": "3",
+     "rgb": [
+      190,
+      226,
+      229
+     ],
+     "pos": null,
+     "lab": [
+      87.4,
+      -11.1,
+      -5.3
+     ],
+     "hex": "#bee2e5",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e3",
+     "label": "4",
+     "rgb": [
+      122,
+      152,
+      168
+     ],
+     "pos": null,
+     "lab": [
+      61.1,
+      -6.7,
+      -11.9
+     ],
+     "hex": "#7a98a8",
+     "pick": {
+      "markerId": "infiart:B276"
+     },
+     "done": false
+    },
+    {
+     "id": "e4",
+     "label": "5",
+     "rgb": [
+      56,
+      96,
+      151
+     ],
+     "pos": null,
+     "lab": [
+      40.3,
+      4.0,
+      -34.5
+     ],
+     "hex": "#386097",
+     "pick": {
+      "markerId": "infiart:P548"
+     },
+     "done": false
+    },
+    {
+     "id": "e5",
+     "label": "6",
+     "rgb": [
+      58,
+      67,
+      105
+     ],
+     "pos": null,
+     "lab": [
+      29.1,
+      7.5,
+      -23.3
+     ],
+     "hex": "#3a4369",
+     "pick": {
+      "markerId": "infiart:P366"
+     },
+     "done": false
+    },
+    {
+     "id": "e6",
+     "label": "7",
+     "rgb": [
+      43,
+      49,
+      68
+     ],
+     "pos": null,
+     "lab": [
+      20.4,
+      3.0,
+      -12.6
+     ],
+     "hex": "#2b3144",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e7",
+     "label": "8",
+     "rgb": [
+      163,
+      117,
+      133
+     ],
+     "pos": null,
+     "lab": [
+      54.2,
+      20.8,
+      -1.5
+     ],
+     "hex": "#a37585",
+     "pick": {
+      "markerId": "infiart:R344"
+     },
+     "done": true
+    },
+    {
+     "id": "e8",
+     "label": "9",
+     "rgb": [
+      204,
+      57,
+      68
+     ],
+     "pos": null,
+     "lab": [
+      47.2,
+      57.8,
+      28.6
+     ],
+     "hex": "#cc3944",
+     "pick": {
+      "markerId": "infiart:R129"
+     },
+     "done": false
+    },
+    {
+     "id": "e9",
+     "label": "0",
+     "rgb": [
+      218,
+      107,
+      109
+     ],
+     "pos": null,
+     "lab": [
+      58.6,
+      43.5,
+      19.5
+     ],
+     "hex": "#da6b6d",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e10",
+     "label": "a",
+     "rgb": [
+      88,
+      36,
+      32
+     ],
+     "pos": null,
+     "lab": [
+      21.9,
+      23.6,
+      14.9
+     ],
+     "hex": "#582420",
+     "pick": {
+      "manual": "CB906 Languo"
+     },
+     "done": false
+    },
+    {
+     "id": "e11",
+     "label": "b",
+     "rgb": [
+      141,
+      46,
+      42
+     ],
+     "pos": null,
+     "lab": [
+      33.4,
+      39.9,
+      24.6
+     ],
+     "hex": "#8d2e2a",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e12",
+     "label": "c",
+     "rgb": [
+      221,
+      55,
+      50
+     ],
+     "pos": null,
+     "lab": [
+      50.0,
+      62.9,
+      42.9
+     ],
+     "hex": "#dd3732",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e13",
+     "label": "d",
+     "rgb": [
+      187,
+      97,
+      87
+     ],
+     "pos": null,
+     "lab": [
+      51.6,
+      35.2,
+      21.9
+     ],
+     "hex": "#bb6157",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e14",
+     "label": "e",
+     "rgb": [
+      221,
+      141,
+      119
+     ],
+     "pos": null,
+     "lab": [
+      66.3,
+      28.0,
+      24.6
+     ],
+     "hex": "#dd8d77",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e15",
+     "label": "f",
+     "rgb": [
+      229,
+      197,
+      172
+     ],
+     "pos": null,
+     "lab": [
+      81.7,
+      7.2,
+      16.9
+     ],
+     "hex": "#e5c5ac",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e16",
+     "label": "h",
+     "rgb": [
+      237,
+      236,
+      135
+     ],
+     "pos": null,
+     "lab": [
+      91.7,
+      -13.7,
+      49.1
+     ],
+     "hex": "#edec87",
+     "pick": {
+      "markerId": "infiart:GY506"
+     },
+     "done": false
+    },
+    {
+     "id": "e17",
+     "label": "j",
+     "rgb": [
+      230,
+      199,
+      91
+     ],
+     "pos": null,
+     "lab": [
+      81.0,
+      -1.8,
+      56.8
+     ],
+     "hex": "#e6c75b",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e18",
+     "label": "k",
+     "rgb": [
+      212,
+      146,
+      78
+     ],
+     "pos": null,
+     "lab": [
+      65.8,
+      17.9,
+      45.4
+     ],
+     "hex": "#d4924e",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e19",
+     "label": "m",
+     "rgb": [
+      99,
+      52,
+      39
+     ],
+     "pos": null,
+     "lab": [
+      27.5,
+      19.3,
+      17.8
+     ],
+     "hex": "#633427",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e20",
+     "label": "n",
+     "rgb": [
+      50,
+      34,
+      28
+     ],
+     "pos": null,
+     "lab": [
+      15.0,
+      6.1,
+      7.3
+     ],
+     "hex": "#32221c",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e21",
+     "label": "p",
+     "rgb": [
+      115,
+      173,
+      64
+     ],
+     "pos": null,
+     "lab": [
+      64.8,
+      -37.3,
+      48.7
+     ],
+     "hex": "#73ad40",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e22",
+     "label": "q",
+     "rgb": [
+      50,
+      129,
+      62
+     ],
+     "pos": null,
+     "lab": [
+      48.0,
+      -39.1,
+      29.3
+     ],
+     "hex": "#32813e",
+     "pick": null,
+     "done": false
+    },
+    {
+     "id": "e23",
+     "label": "r",
+     "rgb": [
+      37,
+      68,
+      47
+     ],
+     "pos": null,
+     "lab": [
+      26.1,
+      -17.3,
+      9.7
+     ],
+     "hex": "#25442f",
+     "pick": null,
+     "done": false
+    }
+   ],
+   "paper": null,
+   "image": null
+  }
+ ],
+ "picks": [
+  {
+   "id": "demo10:e0",
+   "lab": [
+    10.4,
+    0.8,
+    4.0
+   ],
+   "markerId": "infiart:S119",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "1",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e1",
+   "lab": [
+    35.3,
+    0.2,
+    1.9
+   ],
+   "markerId": "infiart:B1111",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "2",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e3",
+   "lab": [
+    61.1,
+    -6.7,
+    -11.9
+   ],
+   "markerId": "infiart:B276",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "4",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e4",
+   "lab": [
+    40.3,
+    4.0,
+    -34.5
+   ],
+   "markerId": "infiart:P548",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "5",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e5",
+   "lab": [
+    29.1,
+    7.5,
+    -23.3
+   ],
+   "markerId": "infiart:P366",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "6",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e7",
+   "lab": [
+    54.2,
+    20.8,
+    -1.5
+   ],
+   "markerId": "infiart:R344",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "8",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e8",
+   "lab": [
+    47.2,
+    57.8,
+    28.6
+   ],
+   "markerId": "infiart:R129",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "9",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e10",
+   "lab": [
+    21.9,
+    23.6,
+    14.9
+   ],
+   "markerId": null,
+   "manual": "CB906 Languo",
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "a",
+   "ts": 1797899925068
+  },
+  {
+   "id": "demo10:e16",
+   "lab": [
+    91.7,
+    -13.7,
+    49.1
+   ],
+   "markerId": "infiart:GY506",
+   "manual": null,
+   "projectId": "demo10",
+   "projectTitle": "Белоснежка, стр. 10",
+   "label": "h",
+   "ts": 1797899925068
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+# photos of book pages stay local (copyrighted artwork)
+tests/legend_photo.jpg
+*.heic
+*.HEIC
+__pycache__/
+node_modules/
