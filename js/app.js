@@ -132,7 +132,9 @@ function pageThumb(p, cls = "") {
   return h("span", { class: "thumb mosaic " + cls, "aria-hidden": "true" }, colors.map((c) => h("i", { style: { background: c } })));
 }
 
+/** Cover of a volume: its own picture, else the finished picture of the page changed last, else that page's legend colours. */
 const bookCover = (b) => {
+  if (b.coverThumb instanceof Blob) return h("img", { class: "thumb", src: blobUrl(b.coverThumb), alt: "" });
   const pages = pagesOf(b.id);
   const withPic = pages.filter((p) => p.answerThumb).sort((x, y) => (y.updated || 0) - (x.updated || 0))[0];
   return pageThumb(withPic || pages.sort((x, y) => (y.updated || 0) - (x.updated || 0))[0]);
@@ -174,8 +176,12 @@ function viewBook(id) {
   const pages = pagesOf(b.id);
   const header = h("header", { class: "topbar" },
     h("button", { class: "back", onclick: () => { location.hash = "#/"; } }, "‹ Раскраски"),
-    h("h1", { class: "title", onclick: () => renameBook(b) }, b.title),
-    h("p", { class: "subtitle" }, pages.length ? `${pages.length} ${plural(pages.length, PAGES)}` : "Страниц пока нет"));
+    h("div", { class: "book-head" },
+      h("button", { class: "cover", "aria-label": b.cover ? "Обложка тома" : "Добавить обложку тома", onclick: () => editCover(b) },
+        bookCover(b), b.cover ? null : h("span", { class: "cover-add", "aria-hidden": "true" })),
+      h("div", { class: "grow" },
+        h("h1", { class: "title", onclick: () => renameBook(b) }, b.title),
+        h("p", { class: "subtitle" }, pages.length ? `${pages.length} ${plural(pages.length, PAGES)}` : "Страниц пока нет"))));
   const menu = h("div", { class: "btn-row", style: { marginTop: "18px" } }, h("button", { class: "btn", onclick: () => bookMenu(b) }, "Том…"));
   if (!pages.length) {
     return screen("projects", header, h("div", { class: "empty-state" },
@@ -201,10 +207,35 @@ async function renameBook(b) {
   b.title = t; await saveBook(b); viewBook(b.id);
 }
 
+/** Tap on the cover: no own picture yet -> straight to the photo picker, otherwise show it with replace / remove. */
+function editCover(b) {
+  if (!(b.cover instanceof Blob)) return attachCover(b);
+  sheet(
+    h("h2", {}, "Обложка тома"),
+    h("img", { class: "cover-full", src: blobUrl(b.cover), alt: "Обложка: " + b.title }),
+    h("div", { class: "list" },
+      h("button", { class: "btn wide", onclick: () => { closeSheet(); attachCover(b); } }, "Заменить обложку"),
+      h("button", { class: "btn wide danger", onclick: async () => {
+        closeSheet();
+        b.cover = null; b.coverThumb = null;
+        await saveBook(b); viewBook(b.id);
+      } }, "Убрать обложку")),
+  );
+}
+
+async function attachCover(b) {
+  const pic = await pickPicture(1200);
+  if (!pic) return;
+  b.cover = pic.full; b.coverThumb = pic.thumb;
+  await saveBook(b);
+  viewBook(b.id);
+}
+
 function bookMenu(b) {
   sheet(
     h("h2", {}, b.title),
     h("div", { class: "list", style: { marginTop: "12px" } },
+      h("button", { class: "btn wide", onclick: () => { closeSheet(); editCover(b); } }, b.cover ? "Обложка тома" : "Добавить обложку"),
       h("button", { class: "btn wide", onclick: () => { closeSheet(); renameBook(b); } }, "Переименовать том"),
       h("button", { class: "btn wide danger", onclick: async () => {
         closeSheet();
@@ -288,13 +319,24 @@ async function editPage(p) {
   await saveProject(p); viewPage(p.id);
 }
 
-/** Finished picture of the page. Called straight from a tap: the photo picker needs the user gesture. */
-async function attachAnswer(p) {
+/** Pick a picture and make its stored copies. Call straight from a tap: the photo picker needs the user gesture. */
+async function pickPicture(maxSide) {
   const file = await pickImage();
-  if (!file) return;
+  if (!file) return null;
   toast("Сохраняю картинку…", 1200);
-  p.answer = await downscale(file, 2000, 0.85);
-  p.answerThumb = await downscale(file, 360, 0.8);
+  try {
+    return { full: await downscale(file, maxSide, 0.85), thumb: await downscale(file, 360, 0.8) };
+  } catch {
+    toast("Не получилось открыть эту картинку", 4000);
+    return null;
+  }
+}
+
+/** Finished picture of the page. */
+async function attachAnswer(p) {
+  const pic = await pickPicture(2000);
+  if (!pic) return;
+  p.answer = pic.full; p.answerThumb = pic.thumb;
   await saveProject(p);
   viewPage(p.id);
 }
@@ -529,7 +571,7 @@ async function viewBackup() {
   });
   const stat = (k, v) => h("div", { class: "row", style: { minHeight: "48px" } }, h("span", { class: "grow" }, k), h("span", { class: "code", style: { fontSize: "16px" } }, v));
   screen("backup", header,
-    h("p", { style: { margin: "4px 4px 14px" } }, "Все данные хранятся только на этом телефоне. Сохраняй копию после каждой раскраски: её можно положить в «Файлы» или iCloud Drive. Готовые картинки входят в копию, поэтому файл может быть большим."),
+    h("p", { style: { margin: "4px 4px 14px" } }, "Все данные хранятся только на этом телефоне. Сохраняй копию после каждой раскраски: её можно положить в «Файлы» или iCloud Drive. Обложки и готовые картинки входят в копию, поэтому файл может быть большим."),
     h("div", { class: "list" },
       h("button", { class: "btn primary wide", onclick: exportBackup }, "Сохранить копию"),
       h("button", { class: "btn wide", onclick: () => fileIn.click() }, "Загрузить копию"), fileIn),

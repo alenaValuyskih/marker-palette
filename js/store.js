@@ -2,8 +2,11 @@
 const DB_NAME = "marker-palette";
 const DB_VERSION = 2;
 const STORES = { kv: "key", sets: "id", markers: "id", books: "id", projects: "id", picks: "id" };
-/** Picture fields of a page: kept as Blobs on the device, as data URLs in a backup. */
-const BLOB_KEYS = ["image", "answer", "answerThumb"];
+/** Picture fields per store: kept as Blobs on the device, as data URLs in a backup. */
+const BLOB_KEYS = {
+  books: ["cover", "coverThumb"],
+  projects: ["image", "answer", "answerThumb"],
+};
 
 let dbPromise = null;
 
@@ -101,31 +104,47 @@ async function dataURLToBlob(url) {
   return new Blob([arr], { type: mime });
 }
 
-/** Full backup as a plain object (legend photos embedded as data URLs). */
+/** Copies of a store's records with their pictures turned into data URLs. */
+async function packPictures(name, records) {
+  const out = [];
+  for (const rec of records) {
+    const copy = { ...rec };
+    for (const k of BLOB_KEYS[name]) if (rec[k] instanceof Blob) copy[k] = await blobToDataURL(rec[k]);
+    out.push(copy);
+  }
+  return out;
+}
+
+/** The reverse of packPictures. */
+async function unpackPictures(name, records) {
+  const out = [];
+  for (const rec of records) {
+    const copy = { ...rec };
+    for (const k of BLOB_KEYS[name]) if (typeof rec[k] === "string" && rec[k].startsWith("data:")) copy[k] = await dataURLToBlob(rec[k]);
+    out.push(copy);
+  }
+  return out;
+}
+
+/** Full backup as a plain object (pictures embedded as data URLs). */
 export async function exportAll() {
   const [sets, markers, books, projects, picks] = await Promise.all(["sets", "markers", "books", "projects", "picks"].map(getAll));
-  const outProjects = [];
-  for (const p of projects) {
-    const copy = { ...p };
-    for (const k of BLOB_KEYS) if (p[k] instanceof Blob) copy[k] = await blobToDataURL(p[k]);
-    outProjects.push(copy);
-  }
-  return { app: "marker-palette", format: 2, exported: new Date().toISOString(), sets, markers, books, projects: outProjects, picks };
+  return {
+    app: "marker-palette", format: 2, exported: new Date().toISOString(), sets, markers,
+    books: await packPictures("books", books), projects: await packPictures("projects", projects), picks,
+  };
 }
 
 /** Restore a backup, replacing everything on the device. */
 export async function importAll(data) {
   if (data?.app !== "marker-palette") throw new Error("Это не резервная копия «Маркерницы»");
+  // decode the pictures first: a damaged backup must fail before anything on the device is erased
+  const books = await unpackPictures("books", data.books || []);
+  const projects = await unpackPictures("projects", data.projects || []);
   for (const name of ["sets", "markers", "books", "projects", "picks"]) await clearStore(name);
-  const projects = [];
-  for (const p of data.projects || []) {
-    const copy = { ...p };
-    for (const k of BLOB_KEYS) if (typeof p[k] === "string" && p[k].startsWith("data:")) copy[k] = await dataURLToBlob(p[k]);
-    projects.push(copy);
-  }
   await putMany("sets", data.sets || []);
   await putMany("markers", data.markers || []);
-  await putMany("books", data.books || []);
+  await putMany("books", books);
   await putMany("projects", projects);
   await putMany("picks", data.picks || []);
 }
