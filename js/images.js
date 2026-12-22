@@ -28,6 +28,31 @@ export async function downscale(blob, maxSide, quality = 0.85) {
   return toJpeg(canvas, quality);
 }
 
+const quarter = (turns) => ((turns % 4) + 4) % 4;
+
+/** Where a point of a w x h picture lands after clockwise quarter turns. */
+export function turnPoint([x, y], w, h, turns) {
+  return [[x, y], [h - y, x], [w - x, h - y], [y, w - x]][quarter(turns)];
+}
+
+/** Copy of a canvas after clockwise quarter turns. Pixels are moved, not resampled: colours stay exact. */
+export function turnCanvas(canvas, turns) {
+  const t = quarter(turns), w = canvas.width, h = canvas.height;
+  const out = document.createElement("canvas");
+  out.width = t % 2 ? h : w; out.height = t % 2 ? w : h;
+  const ctx = out.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(...[[1, 0, 0, 1, 0, 0], [0, 1, -1, 0, h, 0], [-1, 0, 0, -1, w, h], [0, -1, 1, 0, 0, w]][t]);
+  ctx.drawImage(canvas, 0, 0);
+  return out;
+}
+
+/** Turn a stored picture. Returns the new picture and the size of the old one (for turnPoint). */
+export async function turnImage(blob, turns) {
+  const { canvas, w, h } = await decodeImage(blob, Infinity);
+  return { blob: await toJpeg(turnCanvas(canvas, turns), 0.92), w, h };
+}
+
 const live = new Set();
 
 /** Object URL that is released once no screen uses it any more (see revokeBlobUrls). */

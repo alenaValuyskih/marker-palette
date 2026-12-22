@@ -1,5 +1,5 @@
 // Offline shell: serve from cache at once, refresh the cache in the background.
-const CACHE = "markernitsa-v3";
+const CACHE = "markernitsa-v4";
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
   "js/app.js", "js/ui.js", "js/store.js", "js/color.js", "js/match.js", "js/legend.js", "js/images.js", "js/viewer.js",

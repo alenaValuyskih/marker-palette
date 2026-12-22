@@ -1,0 +1,18 @@
+[
+  {
+    "wait": 500,
+    "url": "http://127.0.0.1:8765/?demo=1#/",
+    "name": "v4_p0_load",
+    "eval": "location.hash = '#/p/demo12'",
+    "after": 500,
+    "ready": "main a.row"
+  },
+  {
+    "after": 500,
+    "name": "v4_p1_cover_turned",
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo12",
+    "wait": 500,
+    "evalFile": "turn_photo_flow.js",
+    "print": true
+  }
+]

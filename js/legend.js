@@ -1,9 +1,9 @@
 // Legend markup: on a photo or on the finished picture, tap the white paper once, then the legend squares in order.
-import { h, legendSquare, ask, toast } from "./ui.js";
+import { h, legendSquare, ask, toast, turnButton } from "./ui.js";
 import { rgbToLab, labToHex, swatchColor, paperColor } from "./color.js";
 import { nextLabel } from "./match.js";
 import { uid } from "./store.js";
-import { decodeImage } from "./images.js";
+import { decodeImage, turnCanvas, turnPoint } from "./images.js";
 import { panZoomStage } from "./viewer.js";
 
 /** Opens the system picker (camera or photo library on iPhone). Must be called inside a user gesture. */
@@ -21,10 +21,12 @@ export function pickImage() {
  * @param {object} project  page with {paper, entries}
  * @param {Blob} imageBlob  picture to mark up (legend photo or finished picture)
  * @param {boolean} fresh   start from scratch (a new picture) instead of continuing the current markup
- * @returns {Promise<{paper:object, entries:object[]}|null>} null when cancelled
+ * @returns {Promise<{paper:object, entries:object[], turns:number}|null>} null when cancelled; turns = clockwise quarter
+ *   turns made here, the marks are in the coordinates of the turned picture
  */
 export async function markup(project, imageBlob, fresh) {
-  const src = await decodeImage(imageBlob, 2400);
+  let src = await decodeImage(imageBlob, 2400);
+  let turns = 0;
   let paper = fresh ? null : project.paper || null;
   let entries = (fresh ? [] : project.entries || []).map((e) => ({ ...e }));
   const keepPicks = new Map((project.entries || []).map((e) => [e.label, e]));
@@ -36,7 +38,8 @@ export async function markup(project, imageBlob, fresh) {
     const chips = h("div", { class: "chips" });
     const actions = h("div", { class: "btn-row", style: { marginTop: "8px" } });
     const root = h("div", { class: "markup" },
-      h("header", { class: "topbar" }, h("button", { class: "back", onclick: () => finish(false) }, "Отмена"), hint),
+      h("header", { class: "topbar" },
+        h("div", { class: "bar" }, h("button", { class: "back", onclick: () => finish(false) }, "Отмена"), turnButton(turn)), hint),
       stage,
       h("div", { class: "tray" }, chips, actions));
     document.body.append(root);
@@ -59,7 +62,17 @@ export async function markup(project, imageBlob, fresh) {
       },
     });
     // test hook (tests/markup only): drive taps in image coordinates
-    if ("__mpDebug" in window) window.__mpDebug = { tapImage: (ix, iy) => onTap(...stageApi.toScr(ix, iy)), zoom: (k) => stageApi.zoom(k), entries: () => entries, paper: () => paper, finish: () => finish(true) };
+    if ("__mpDebug" in window) window.__mpDebug = { tapImage: (ix, iy) => onTap(...stageApi.toScr(ix, iy)), zoom: (k) => stageApi.zoom(k), entries: () => entries, paper: () => paper, turn, finish: () => finish(true) };
+
+    function turn() {
+      const { w, h: height } = src;
+      const canvas = turnCanvas(src.canvas, 1);
+      src = { canvas, ctx: canvas.getContext("2d"), w: canvas.width, h: canvas.height };
+      if (paper?.pos) paper = { ...paper, pos: turnPoint(paper.pos, w, height, 1) };
+      for (const e of entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
+      turns = (turns + 1) % 4;
+      stageApi.setSource(canvas);
+    }
 
     function sampleAt(ix, iy, rScreen) {
       const r = Math.max(2, Math.round(rScreen / stageApi.view.s));
@@ -130,7 +143,7 @@ export async function markup(project, imageBlob, fresh) {
       stageApi.destroy();
       root.remove();
       if (!ok) return resolve(null);
-      resolve({ paper, entries: entries.map(({ id, label, rgb, pos, lab, hex, pick, done }) => ({ id, label, rgb, pos, lab, hex, pick: pick || null, done: !!done })) });
+      resolve({ paper, turns, entries: entries.map(({ id, label, rgb, pos, lab, hex, pick, done }) => ({ id, label, rgb, pos, lab, hex, pick: pick || null, done: !!done })) });
     }
 
     requestAnimationFrame(() => { stageApi.fit(); render(); });

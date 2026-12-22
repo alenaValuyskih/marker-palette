@@ -42,6 +42,46 @@ export function dots(level) {
   return h("span", { class: "dots", "aria-hidden": "true" }, [1, 2, 3].map((i) => h("b", { class: i <= level ? "on" : "" })));
 }
 
+const ICONS = {
+  menu: "M4 7h16M4 12h16M4 17h16",
+  turn: "M22 4v6h-6M19.8 15a8.5 8.5 0 1 1-2-9L22 10",
+};
+
+function icon(name) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+/** Round button that turns a picture a quarter clockwise. */
+export const turnButton = (onTurn, cls = "") =>
+  h("button", { class: "icon-btn turn " + cls, "aria-label": "Повернуть картинку", onclick: onTurn }, icon("turn"));
+
+/**
+ * Burger button with a drop-down menu.
+ * @param {string} label  spoken name of the menu
+ * @param {() => Array<Array<{label:string, run:()=>void, danger?:boolean}|null|false>>} groups  asked on every opening
+ */
+export const burger = (label, groups) =>
+  h("button", { class: "icon-btn burger", "aria-label": label, "aria-haspopup": "menu", onclick: (ev) => dropMenu(ev.currentTarget, groups()) }, icon("menu"));
+
+function dropMenu(anchor, groups) {
+  closeSheet();
+  const top = Math.round(anchor.getBoundingClientRect().bottom + 8);
+  const scrim = h("div", { class: "scrim", onclick: () => closeSheet() });
+  const panel = h("div", { class: "menu", role: "menu", style: { top: top + "px", maxHeight: `calc(100dvh - ${top + 16}px)` } },
+    groups.map((items) => items.filter(Boolean)).filter((items) => items.length).map((items) =>
+      h("div", { class: "menu-group", role: "group" }, items.map(({ label, run, danger }) =>
+        // run inside the tap itself: the photo picker needs the user gesture
+        h("button", { class: danger ? "danger" : "", role: "menuitem", onclick: () => { closeSheet(); run(); } }, label)))));
+  document.body.append(scrim, panel);
+  openSheet = { scrim, panel };
+}
+
 let openSheet = null;
 
 /** Bottom sheet. Returns a close() function. */

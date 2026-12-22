@@ -1,7 +1,7 @@
 // Pan-and-zoom stage for a picture: one finger pans, two fingers zoom, a short still touch is a tap.
 // Used by the legend markup (taps sample colours) and by the full-screen picture viewer.
-import { h } from "./ui.js";
-import { decodeImage } from "./images.js";
+import { h, turnButton } from "./ui.js";
+import { decodeImage, turnCanvas } from "./images.js";
 
 /**
  * @param {HTMLElement} stage  positioned container that the canvas fills
@@ -21,6 +21,8 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
     toImg: (px, py) => [(px - view.x) / view.s, (py - view.y) / view.s],
     toScr: (ix, iy) => [ix * view.s + view.x, iy * view.s + view.y],
     fit, draw,
+    /** Show another picture (the same one turned) on this stage. */
+    setSource(next) { src = next; fit(); },
     zoom(k, cx, cy) { zoomAt(k, cx ?? stage.clientWidth / 2, cy ?? stage.clientHeight / 2); },
     destroy() { window.removeEventListener("resize", fit); canvas.remove(); },
   };
@@ -102,17 +104,21 @@ export function panZoomStage(stage, src, { onTap = null, overlay = null, doubleT
   return api;
 }
 
-/** Full-screen picture with pinch zoom; double tap zooms in and back. */
-export async function openImageViewer(blob, title) {
-  const src = await decodeImage(blob, 4096);
+/**
+ * Full-screen picture with pinch zoom; double tap zooms in and back.
+ * onTurn is called after each clockwise quarter turn: the caller stores the turned picture.
+ */
+export async function openImageViewer(blob, title, onTurn) {
+  let { canvas } = await decodeImage(blob, 4096);
   const stage = h("div", { class: "stage" });
+  const turn = () => { canvas = turnCanvas(canvas, 1); api.setSource(canvas); onTurn(); };
   const close = () => { api.destroy(); root.remove(); };
   const root = h("div", { class: "markup viewer", role: "dialog", "aria-label": title },
     h("header", { class: "topbar" },
-      h("button", { class: "back", onclick: close }, "Закрыть"),
+      h("div", { class: "bar" }, h("button", { class: "back", onclick: close }, "Закрыть"), turnButton(turn)),
       h("p", { class: "hint" }, title)),
     stage);
   document.body.append(root);
-  const api = panZoomStage(stage, src.canvas, { doubleTapZoom: true });
+  const api = panZoomStage(stage, canvas, { doubleTapZoom: true });
   requestAnimationFrame(() => api.fit());
 }

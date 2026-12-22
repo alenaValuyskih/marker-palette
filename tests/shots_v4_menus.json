@@ -1,0 +1,48 @@
+[
+  {
+    "wait": 500,
+    "url": "http://127.0.0.1:8765/?demo=1#/",
+    "name": "v4_0_load",
+    "ready": "main a.row"
+  },
+  {
+    "wait": 700,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "name": "v4_1_page"
+  },
+  {
+    "wait": 300,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "name": "v4_2_page_menu",
+    "eval": "document.querySelector('.burger').click()",
+    "after": 500
+  },
+  {
+    "wait": 700,
+    "url": "http://127.0.0.1:8765/?demo=1#/b/book1",
+    "name": "v4_3_book_menu",
+    "eval": "document.querySelector('.burger').click()",
+    "after": 500
+  },
+  {
+    "wait": 700,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo12",
+    "name": "v4_4_empty_page_menu",
+    "eval": "document.querySelector('.burger').click()",
+    "after": 500
+  },
+  {
+    "wait": 700,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "name": "v4_5_viewer_turned",
+    "eval": "(async () => { document.querySelector('.answer').click(); await new Promise(r => setTimeout(r, 700)); document.querySelector('.viewer .turn').click(); })()",
+    "after": 900
+  },
+  {
+    "wait": 300,
+    "url": "http://127.0.0.1:8765/?demo=1#/p/demo10",
+    "name": "v4_6_page_turned",
+    "eval": "[...document.querySelectorAll('.viewer .back')].forEach(b => b.click())",
+    "after": 500
+  }
+]

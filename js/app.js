@@ -1,9 +1,9 @@
 // Маркерница: тома и страницы раскрасок, подбор маркеров, библиотека, резервная копия.
-import { h, legendSquare, dab, dots, sheet, closeSheet, toast, ask, form, plural, confirmSheet } from "./ui.js";
+import { h, legendSquare, dab, dots, sheet, closeSheet, toast, ask, form, plural, confirmSheet, burger, turnButton } from "./ui.js";
 import * as db from "./store.js";
 import { shortlist, remembered, closeness } from "./match.js";
 import { markup, pickImage } from "./legend.js";
-import { downscale, blobUrl, revokeBlobUrls } from "./images.js";
+import { downscale, turnImage, turnPoint, blobUrl, revokeBlobUrls } from "./images.js";
 import { openImageViewer } from "./viewer.js";
 
 const app = document.getElementById("app");
@@ -175,18 +175,19 @@ function viewBook(id) {
   if (!b) { location.hash = "#/"; return; }
   const pages = pagesOf(b.id);
   const header = h("header", { class: "topbar" },
-    h("button", { class: "back", onclick: () => { location.hash = "#/"; } }, "‹ Раскраски"),
+    h("div", { class: "bar" },
+      h("button", { class: "back", onclick: () => { location.hash = "#/"; } }, "‹ Раскраски"),
+      burger("Меню тома", () => bookMenu(b))),
     h("div", { class: "book-head" },
       h("button", { class: "cover", "aria-label": b.cover ? "Обложка тома" : "Добавить обложку тома", onclick: () => editCover(b) },
         bookCover(b), b.cover ? null : h("span", { class: "cover-add", "aria-hidden": "true" })),
       h("div", { class: "grow" },
         h("h1", { class: "title", onclick: () => renameBook(b) }, b.title),
         h("p", { class: "subtitle" }, pages.length ? `${pages.length} ${plural(pages.length, PAGES)}` : "Страниц пока нет"))));
-  const menu = h("div", { class: "btn-row", style: { marginTop: "18px" } }, h("button", { class: "btn", onclick: () => bookMenu(b) }, "Том…"));
   if (!pages.length) {
     return screen("projects", header, h("div", { class: "empty-state" },
       h("p", {}, "Добавь страницу: номер, название по желанию и готовую картинку, чтобы сразу было видно, какая это раскраска."),
-      h("button", { class: "btn primary", onclick: () => newPage(b) }, "Новая страница")), menu);
+      h("button", { class: "btn primary", onclick: () => newPage(b) }, "Новая страница")));
   }
   const rows = pages.map((p) => {
     const done = p.entries.filter((e) => e.done).length;
@@ -198,7 +199,7 @@ function viewBook(id) {
         p.entries.length ? progressStrip(p) : null),
       h("span", { class: "meta", style: { flex: "none" } }, p.entries.length ? `${done} из ${p.entries.length}` : "нет легенды"));
   });
-  screen("projects", header, h("div", { class: "list" }, rows), menu, h("button", { class: "fab", onclick: () => newPage(b) }, "Новая страница"));
+  screen("projects", header, h("div", { class: "list" }, rows), h("button", { class: "fab", onclick: () => newPage(b) }, "Новая страница"));
 }
 
 async function renameBook(b) {
@@ -210,10 +211,12 @@ async function renameBook(b) {
 /** Tap on the cover: no own picture yet -> straight to the photo picker, otherwise show it with replace / remove. */
 function editCover(b) {
   if (!(b.cover instanceof Blob)) return attachCover(b);
+  const img = h("img", { class: "cover-full", src: blobUrl(b.cover), alt: "Обложка: " + b.title });
   sheet(
     h("h2", {}, "Обложка тома"),
-    h("img", { class: "cover-full", src: blobUrl(b.cover), alt: "Обложка: " + b.title }),
+    img,
     h("div", { class: "list" },
+      h("button", { class: "btn wide", onclick: async () => { await turnCover(b); img.src = blobUrl(b.cover); } }, "Повернуть обложку"),
       h("button", { class: "btn wide", onclick: () => { closeSheet(); attachCover(b); } }, "Заменить обложку"),
       h("button", { class: "btn wide danger", onclick: async () => {
         closeSheet();
@@ -231,22 +234,33 @@ async function attachCover(b) {
   viewBook(b.id);
 }
 
-function bookMenu(b) {
-  sheet(
-    h("h2", {}, b.title),
-    h("div", { class: "list", style: { marginTop: "12px" } },
-      h("button", { class: "btn wide", onclick: () => { closeSheet(); editCover(b); } }, b.cover ? "Обложка тома" : "Добавить обложку"),
-      h("button", { class: "btn wide", onclick: () => { closeSheet(); renameBook(b); } }, "Переименовать том"),
-      h("button", { class: "btn wide danger", onclick: async () => {
-        closeSheet();
-        const n = pagesOf(b.id).length;
-        if (!(await confirmSheet("Удалить том?", n ? `Вместе с ним удалятся ${n} ${plural(n, PAGES)}. Выборы маркеров останутся в памяти подбора.` : "", "Удалить", true))) return;
-        for (const p of pagesOf(b.id)) await db.del("projects", p.id);
-        await db.del("books", b.id);
-        await loadAll();
-        location.hash = "#/";
-      } }, "Удалить том")),
-  );
+const turnCover = (b) => queueTurn(async () => {
+  const { blob } = await turnImage(b.cover, 1);
+  const thumb = await downscale(blob, 360, 0.8);
+  b.cover = blob; b.coverThumb = thumb;
+  await saveBook(b);
+  if (location.hash === "#/b/" + b.id) viewBook(b.id);
+});
+
+/** Groups of the volume's burger menu. */
+const bookMenu = (b) => [
+  [
+    { label: "Новая страница", run: () => newPage(b) },
+  ], [
+    { label: b.cover ? "Обложка тома" : "Добавить обложку", run: () => editCover(b) },
+    { label: "Переименовать том", run: () => renameBook(b) },
+  ], [
+    { label: "Удалить том", danger: true, run: () => deleteBook(b) },
+  ],
+];
+
+async function deleteBook(b) {
+  const n = pagesOf(b.id).length;
+  if (!(await confirmSheet("Удалить том?", n ? `Вместе с ним удалятся ${n} ${plural(n, PAGES)}. Выборы маркеров останутся в памяти подбора.` : "", "Удалить", true))) return;
+  for (const p of pagesOf(b.id)) await db.del("projects", p.id);
+  await db.del("books", b.id);
+  await loadAll();
+  location.hash = "#/";
 }
 
 const pageFields = (p = {}) => [
@@ -270,17 +284,19 @@ function viewPage(id) {
   const b = bookOf(p.bookId);
   const done = p.entries.filter((e) => e.done).length;
   const header = h("header", { class: "topbar" },
-    h("button", { class: "back", onclick: () => { location.hash = b ? "#/b/" + b.id : "#/"; } }, "‹ " + (b?.title || "Раскраски")),
+    h("div", { class: "bar" },
+      h("button", { class: "back", onclick: () => { location.hash = b ? "#/b/" + b.id : "#/"; } }, "‹ " + (b?.title || "Раскраски")),
+      burger("Меню страницы", () => pageMenu(p))),
     h("h1", { class: "title", onclick: () => editPage(p) }, pageLabel(p)),
     h("p", { class: "subtitle" }, p.entries.length ? `Закрашено ${done} из ${p.entries.length}` : "Легенды пока нет"),
     p.entries.length ? progressStrip(p) : null);
 
   const picture = p.answer instanceof Blob
-    ? h("button", { class: "answer", onclick: () => openImageViewer(p.answer, pageLabel(p)), "aria-label": "Открыть готовую картинку" },
-      h("img", { src: blobUrl(p.answer), alt: "Готовая картинка: " + pageLabel(p) }))
+    ? h("div", { class: "answer-box" },
+      h("button", { class: "answer", onclick: () => openImageViewer(p.answer, pageLabel(p), () => turnAnswer(p)), "aria-label": "Открыть готовую картинку" },
+        h("img", { src: blobUrl(p.answer), alt: "Готовая картинка: " + pageLabel(p) })),
+      turnButton(() => turnAnswer(p)))
     : h("button", { class: "answer-add", onclick: () => attachAnswer(p) }, "Добавить готовую картинку");
-
-  const menu = h("div", { class: "btn-row", style: { marginTop: "18px" } }, h("button", { class: "btn", onclick: () => pageMenu(p) }, "Страница…"));
 
   if (!p.entries.length) {
     return screen("projects", header, picture, h("div", { class: "empty-state", style: { paddingTop: "8px" } },
@@ -290,7 +306,7 @@ function viewPage(id) {
       h("div", { class: "list" },
         p.answer ? h("button", { class: "btn primary wide", onclick: () => legendFromAnswer(p) }, "Разметить по готовой картинке") : null,
         h("button", { class: "btn wide" + (p.answer ? "" : " primary"), onclick: () => legendFromPhoto(p) }, "Сфотографировать легенду"),
-        h("button", { class: "btn ghost wide", onclick: () => addManual(p) }, "Добавить метку без фото"))), menu);
+        h("button", { class: "btn ghost wide", onclick: () => addManual(p) }, "Добавить метку без фото"))));
   }
 
   const rows = p.entries.map((e) => {
@@ -306,7 +322,7 @@ function viewPage(id) {
         t?.where ? h("div", { class: "meta" }, t.where) : null),
       check);
   });
-  screen("projects", header, picture, h("div", { class: "list" }, rows), menu);
+  screen("projects", header, picture, h("div", { class: "list" }, rows));
   // screenshot helper for the demo data only: ?demo=1&pick=<entry id>
   const qs = new URLSearchParams(location.search);
   if (qs.has("demo") && qs.get("pick")) { const e = p.entries.find((x) => x.id === qs.get("pick")); if (e) openPick(p, e); }
@@ -341,27 +357,63 @@ async function attachAnswer(p) {
   viewPage(p.id);
 }
 
+let turning = Promise.resolve();
+
+/** Picture turns run one after another: quick repeated taps all count and never overlap. */
+function queueTurn(job) {
+  turning = turning.then(job).catch(() => toast("Не получилось повернуть картинку", 4000));
+  return turning;
+}
+
+/** Turn the finished picture a quarter clockwise; a legend marked up on it turns along. */
+const turnAnswer = (p) => queueTurn(async () => {
+  const { blob, w, h: height } = await turnImage(p.answer, 1);
+  const thumb = await downscale(blob, 360, 0.8);
+  p.answer = blob; p.answerThumb = thumb;
+  if (p.legendSource === "answer") {
+    if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
+    for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
+  }
+  await saveProject(p);
+  if (location.hash === "#/p/" + p.id) viewPage(p.id);
+});
+
+/**
+ * Legend markup on a picture of the page. A picture turned during the markup is stored turned as well,
+ * so that the marks stay on their squares.
+ * @param {"photo"|"answer"} source  what the picture is: a legend photo or the finished picture
+ */
+async function markLegend(p, picture, source, fresh) {
+  const res = await markup(p, picture, fresh);
+  if (res) {
+    const { turns, ...legend } = res;
+    const stored = turns ? (await turnImage(picture, turns)).blob : picture;
+    if (source === "photo") p.image = stored;
+    else {
+      p.image = null;
+      if (turns) { p.answerThumb = await downscale(stored, 360, 0.8); p.answer = stored; }
+    }
+    Object.assign(p, legend, { legendSource: source });
+    await saveProject(p);
+  }
+  viewPage(p.id);
+}
+
 async function legendFromPhoto(p) {
   const file = await pickImage();
-  if (!file) return;
-  const photo = await downscale(file, 2400, 0.85);
-  const res = await markup(p, photo, true);
-  if (res) { Object.assign(p, res, { image: photo, legendSource: "photo" }); await saveProject(p); }
-  viewPage(p.id);
+  if (file) await markLegend(p, await downscale(file, 2400, 0.85), "photo", true);
 }
 
 async function legendFromAnswer(p) {
-  const res = await markup(p, p.answer, true);
-  if (res) { Object.assign(p, res, { image: null, legendSource: "answer" }); await saveProject(p); }
-  viewPage(p.id);
+  await turning;
+  await markLegend(p, p.answer, "answer", true);
 }
 
 async function editLegend(p) {
-  const src = p.legendSource === "answer" ? p.answer : p.image;
-  if (!(src instanceof Blob)) return;
-  const res = await markup(p, src, false);
-  if (res) { Object.assign(p, res); await saveProject(p); }
-  viewPage(p.id);
+  await turning;
+  const source = p.legendSource === "answer" ? "answer" : "photo";
+  const picture = source === "answer" ? p.answer : p.image;
+  if (picture instanceof Blob) await markLegend(p, picture, source, false);
 }
 
 async function addManual(p) {
@@ -373,35 +425,40 @@ async function addManual(p) {
   viewPage(p.id);
 }
 
+/** Groups of the page's burger menu: legend, finished picture, the page itself. */
 function pageMenu(p) {
-  const act = (label, fn, cls = "") => h("button", { class: "btn wide " + cls, onclick: () => { closeSheet(); fn(); } }, label);
   const canEdit = (p.legendSource === "answer" && p.answer) || p.image;
-  sheet(
-    h("h2", {}, pageLabel(p)),
-    h("h3", { class: "section-h" }, "Легенда"),
-    h("div", { class: "list" },
-      canEdit && p.entries.length ? act("Доразметить легенду", () => editLegend(p)) : null,
-      p.answer ? act(p.entries.length ? "Разметить заново по готовой картинке" : "Разметить по готовой картинке", () => legendFromAnswer(p)) : null,
-      act(p.entries.length ? "Разметить заново по новому фото" : "Сфотографировать легенду", () => legendFromPhoto(p)),
-      act("Добавить метку без фото", () => addManual(p))),
-    h("h3", { class: "section-h" }, "Готовая картинка"),
-    h("div", { class: "list" },
-      act(p.answer ? "Заменить готовую картинку" : "Добавить готовую картинку", () => attachAnswer(p)),
-      p.answer ? act("Убрать готовую картинку", async () => {
-        if (p.legendSource === "answer" && p.entries.length && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
-        p.answer = null; p.answerThumb = null; await saveProject(p); viewPage(p.id);
-      }, "danger") : null),
-    h("h3", { class: "section-h" }, "Страница"),
-    h("div", { class: "list" },
-      act("Номер и название", () => editPage(p)),
-      state.books.length > 1 ? act("Перенести в другой том", () => moveToBook(p)) : null,
-      act("Удалить страницу", async () => {
-        if (!(await confirmSheet("Удалить страницу?", "Выборы маркеров останутся в памяти подбора.", "Удалить", true))) return;
-        await db.del("projects", p.id);
-        state.projects = state.projects.filter((x) => x.id !== p.id);
-        location.hash = "#/b/" + p.bookId;
-      }, "danger")),
-  );
+  const marked = p.entries.length > 0;
+  return [
+    [
+      canEdit && marked && { label: "Доразметить легенду", run: () => editLegend(p) },
+      p.answer && { label: marked ? "Разметить заново по готовой картинке" : "Разметить по готовой картинке", run: () => legendFromAnswer(p) },
+      { label: marked ? "Разметить заново по новому фото" : "Сфотографировать легенду", run: () => legendFromPhoto(p) },
+      { label: "Добавить метку без фото", run: () => addManual(p) },
+    ], [
+      p.answer && { label: "Повернуть картинку", run: () => turnAnswer(p) },
+      { label: p.answer ? "Заменить готовую картинку" : "Добавить готовую картинку", run: () => attachAnswer(p) },
+      p.answer && { label: "Убрать готовую картинку", danger: true, run: () => removeAnswer(p) },
+    ], [
+      { label: "Номер и название", run: () => editPage(p) },
+      state.books.length > 1 && { label: "Перенести в другой том", run: () => moveToBook(p) },
+      { label: "Удалить страницу", danger: true, run: () => deletePage(p) },
+    ],
+  ];
+}
+
+async function removeAnswer(p) {
+  if (p.legendSource === "answer" && p.entries.length && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
+  p.answer = null; p.answerThumb = null;
+  await saveProject(p);
+  viewPage(p.id);
+}
+
+async function deletePage(p) {
+  if (!(await confirmSheet("Удалить страницу?", "Выборы маркеров останутся в памяти подбора.", "Удалить", true))) return;
+  await db.del("projects", p.id);
+  state.projects = state.projects.filter((x) => x.id !== p.id);
+  location.hash = "#/b/" + p.bookId;
 }
 
 function moveToBook(p) {
