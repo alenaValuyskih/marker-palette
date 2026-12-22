@@ -1,25 +1,29 @@
-// Маркерница: раскраски, подбор маркеров, библиотека, резервная копия.
-import { h, legendSquare, dab, dots, sheet, closeSheet, toast, ask, confirmSheet } from "./ui.js";
+// Маркерница: тома и страницы раскрасок, подбор маркеров, библиотека, резервная копия.
+import { h, legendSquare, dab, dots, sheet, closeSheet, toast, ask, form, plural, confirmSheet } from "./ui.js";
 import * as db from "./store.js";
 import { shortlist, remembered, closeness } from "./match.js";
 import { markup, pickImage } from "./legend.js";
+import { downscale, blobUrl, revokeBlobUrls } from "./images.js";
+import { openImageViewer } from "./viewer.js";
 
 const app = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
 
-const state = { sets: [], markers: [], byId: new Map(), projects: [], picks: [], libraryVersion: null, persisted: false };
+const state = { sets: [], markers: [], byId: new Map(), books: [], projects: [], picks: [], libraryVersion: null, persisted: false };
 const STATUS_NEXT = { ok: "dry", dry: "missing", missing: "ok" };
 const STATUS_WORD = { ok: "есть", dry: "засох", missing: "нет" };
+const PAGES = ["страница", "страницы", "страниц"];
 
 // ---------------------------------------------------------------- data
 async function loadAll() {
-  const [sets, markers, projects, picks, ver] = await Promise.all([
-    db.getAll("sets"), db.getAll("markers"), db.getAll("projects"), db.getAll("picks"), db.get("kv", "libraryVersion"),
+  const [sets, markers, books, projects, picks, ver] = await Promise.all([
+    db.getAll("sets"), db.getAll("markers"), db.getAll("books"), db.getAll("projects"), db.getAll("picks"), db.get("kv", "libraryVersion"),
   ]);
   state.sets = sets.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   state.markers = markers.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   state.byId = new Map(markers.map((m) => [m.id, m]));
-  state.projects = projects.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  state.books = books.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  state.projects = projects;
   state.picks = picks;
   state.libraryVersion = ver?.value || null;
 }
@@ -34,8 +38,36 @@ async function syncLibrary(force = false) {
   return false;
 }
 
+/** Pages made before volumes existed go to a volume «Разное»; their title becomes the page name. */
+async function migrateOrphans() {
+  const orphans = state.projects.filter((p) => !p.bookId || !state.books.some((b) => b.id === p.bookId));
+  if (!orphans.length) return;
+  let misc = state.books.find((b) => b.title === "Разное");
+  if (!misc) { misc = { id: db.uid(), title: "Разное", created: Date.now(), updated: Date.now() }; await db.put("books", misc); }
+  for (const p of orphans) {
+    p.bookId = misc.id;
+    if (p.page == null && p.name == null) { p.page = ""; p.name = p.title || ""; }
+    await db.put("projects", p);
+  }
+  await loadAll();
+}
+
 const setName = (id) => state.sets.find((s) => s.id === id)?.name || id;
 const setOf = (id) => state.sets.find((s) => s.id === id);
+const bookOf = (id) => state.books.find((b) => b.id === id);
+const pagesOf = (bookId) => state.projects.filter((p) => p.bookId === bookId).sort(byPage);
+
+function byPage(a, b) {
+  const na = parseFloat(a.page), nb = parseFloat(b.page);
+  const fa = Number.isFinite(na) ? na : Infinity, fb = Number.isFinite(nb) ? nb : Infinity;
+  return fa - fb || String(a.page || a.name || "").localeCompare(String(b.page || b.name || ""), "ru", { numeric: true });
+}
+
+/** "Стр. 10, Белоснежка" / "Стр. 10" / "Белоснежка". */
+function pageLabel(p) {
+  const num = p.page ? `Стр. ${p.page}` : "";
+  return [num, p.name].filter(Boolean).join(", ") || "Без названия";
+}
 
 function pickTitle(pick) {
   if (!pick) return null;
@@ -50,18 +82,28 @@ async function saveProject(p) {
   p.updated = Date.now();
   await db.put("projects", p);
   const i = state.projects.findIndex((x) => x.id === p.id);
-  if (i >= 0) state.projects[i] = p; else state.projects.unshift(p);
-  state.projects.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (i >= 0) state.projects[i] = p; else state.projects.push(p);
+  const b = bookOf(p.bookId);
+  if (b) await saveBook(b);
+}
+
+async function saveBook(b) {
+  b.updated = Date.now();
+  await db.put("books", b);
+  if (!state.books.includes(b)) state.books.push(b);
+  state.books.sort((a, c) => (c.updated || 0) - (a.updated || 0));
 }
 
 // ---------------------------------------------------------------- routing
 function route() {
-  const parts = (location.hash.replace(/^#\/?/, "") || "").split("/");
+  const [kind, id] = (location.hash.replace(/^#\/?/, "") || "").split("/");
   closeSheet();
-  if (parts[0] === "p" && parts[1]) return viewProject(parts[1]);
-  if (parts[0] === "markers") return viewMarkers(parts[1]);
-  if (parts[0] === "backup") return viewBackup();
-  return viewProjects();
+  for (const v of document.querySelectorAll(".viewer")) v.remove();
+  if (kind === "p" && id) return viewPage(id);
+  if (kind === "b" && id) return viewBook(id);
+  if (kind === "markers") return viewMarkers(id);
+  if (kind === "backup") return viewBackup();
+  return viewBooks();
 }
 
 function setTab(name) {
@@ -71,8 +113,10 @@ function setTab(name) {
 }
 
 function screen(tab, header, ...body) {
+  const main = h("main", {}, ...body);
+  revokeBlobUrls(new Set([...header.querySelectorAll("img"), ...main.querySelectorAll("img")].map((i) => i.src)));
   setTab(tab);
-  app.replaceChildren(header, h("main", {}, ...body));
+  app.replaceChildren(header, main);
   window.scrollTo(0, 0);
 }
 
@@ -81,57 +125,147 @@ function progressStrip(p) {
     h("i", { class: e.done ? "done" : "todo", style: { background: e.hex || "#dfe3ea" } })));
 }
 
-// ---------------------------------------------------------------- projects
-function viewProjects() {
-  const header = h("header", { class: "topbar" }, h("h1", { class: "title" }, "Раскраски"));
-  if (!state.projects.length) {
-    return screen("projects", header, h("div", { class: "empty-state" },
-      h("p", {}, "Пока ни одной раскраски. Заведи первую: дай ей название и сфотографируй легенду."),
-      h("button", { class: "btn primary", onclick: newProject }, "Новая раскраска")));
-  }
-  const rows = state.projects.map((p) => {
-    const done = p.entries.filter((e) => e.done).length;
-    return h("a", { class: "row", href: "#/p/" + p.id, style: { flexDirection: "column", alignItems: "stretch", gap: "2px" } },
-      h("div", { style: { display: "flex", justifyContent: "space-between", gap: "10px" } },
-        h("span", { class: "code", style: { fontSize: "18px" } }, p.title),
-        h("span", { class: "meta" }, p.entries.length ? `${done} из ${p.entries.length}` : "без легенды")),
-      p.entries.length ? progressStrip(p) : null);
-  });
-  screen("projects", header, h("div", { class: "list" }, rows), h("button", { class: "fab", onclick: newProject }, "Новая раскраска"));
+/** Portrait thumbnail of a page: its finished picture, or a mosaic of its legend colours. */
+function pageThumb(p, cls = "") {
+  if (p?.answerThumb instanceof Blob) return h("img", { class: "thumb " + cls, src: blobUrl(p.answerThumb), alt: "" });
+  const colors = (p?.entries || []).filter((e) => e.hex).slice(0, 12).map((e) => e.hex);
+  return h("span", { class: "thumb mosaic " + cls, "aria-hidden": "true" }, colors.map((c) => h("i", { style: { background: c } })));
 }
 
-async function newProject() {
-  const title = await ask("Название раскраски", { placeholder: "Например, Белоснежка, стр. 10", ok: "Создать" });
+const bookCover = (b) => {
+  const pages = pagesOf(b.id);
+  const withPic = pages.filter((p) => p.answerThumb).sort((x, y) => (y.updated || 0) - (x.updated || 0))[0];
+  return pageThumb(withPic || pages.sort((x, y) => (y.updated || 0) - (x.updated || 0))[0]);
+};
+
+// ---------------------------------------------------------------- volumes
+function viewBooks() {
+  const header = h("header", { class: "topbar" }, h("h1", { class: "title" }, "Раскраски"));
+  if (!state.books.length) {
+    return screen("projects", header, h("div", { class: "empty-state" },
+      h("p", {}, "Заведи первый том, например «Disney Принцессы, том 1». Страницы раскрасок добавляются внутрь тома."),
+      h("button", { class: "btn primary", onclick: newBook }, "Новый том")));
+  }
+  const rows = state.books.map((b) => {
+    const pages = pagesOf(b.id);
+    const done = pages.filter((p) => p.entries.length && p.entries.every((e) => e.done)).length;
+    return h("a", { class: "row", href: "#/b/" + b.id },
+      bookCover(b),
+      h("div", { class: "grow" },
+        h("div", { class: "code", style: { fontSize: "18px" } }, b.title),
+        h("div", { class: "meta" }, pages.length
+          ? `${pages.length} ${plural(pages.length, PAGES)}` + (done ? `, готово ${done}` : "")
+          : "пока пусто")));
+  });
+  screen("projects", header, h("div", { class: "list" }, rows), h("button", { class: "fab", onclick: newBook }, "Новый том"));
+}
+
+async function newBook() {
+  const title = await ask("Название тома", { placeholder: "Например, Disney Принцессы, том 1", ok: "Создать" });
   if (!title) return;
-  const p = { id: db.uid(), title, created: Date.now(), updated: Date.now(), entries: [], paper: null, image: null };
+  const b = { id: db.uid(), title, created: Date.now(), updated: Date.now() };
+  await saveBook(b);
+  location.hash = "#/b/" + b.id;
+}
+
+function viewBook(id) {
+  const b = bookOf(id);
+  if (!b) { location.hash = "#/"; return; }
+  const pages = pagesOf(b.id);
+  const header = h("header", { class: "topbar" },
+    h("button", { class: "back", onclick: () => { location.hash = "#/"; } }, "‹ Раскраски"),
+    h("h1", { class: "title", onclick: () => renameBook(b) }, b.title),
+    h("p", { class: "subtitle" }, pages.length ? `${pages.length} ${plural(pages.length, PAGES)}` : "Страниц пока нет"));
+  const menu = h("div", { class: "btn-row", style: { marginTop: "18px" } }, h("button", { class: "btn", onclick: () => bookMenu(b) }, "Том…"));
+  if (!pages.length) {
+    return screen("projects", header, h("div", { class: "empty-state" },
+      h("p", {}, "Добавь страницу: номер, название по желанию и готовую картинку, чтобы сразу было видно, какая это раскраска."),
+      h("button", { class: "btn primary", onclick: () => newPage(b) }, "Новая страница")), menu);
+  }
+  const rows = pages.map((p) => {
+    const done = p.entries.filter((e) => e.done).length;
+    return h("a", { class: "row", href: "#/p/" + p.id },
+      pageThumb(p),
+      h("div", { class: "grow" },
+        h("div", { class: "code" }, p.page ? `Стр. ${p.page}` : (p.name || "Без номера")),
+        p.page && p.name ? h("div", { class: "meta" }, p.name) : null,
+        p.entries.length ? progressStrip(p) : null),
+      h("span", { class: "meta", style: { flex: "none" } }, p.entries.length ? `${done} из ${p.entries.length}` : "нет легенды"));
+  });
+  screen("projects", header, h("div", { class: "list" }, rows), menu, h("button", { class: "fab", onclick: () => newPage(b) }, "Новая страница"));
+}
+
+async function renameBook(b) {
+  const t = await ask("Название тома", { value: b.title });
+  if (!t) return;
+  b.title = t; await saveBook(b); viewBook(b.id);
+}
+
+function bookMenu(b) {
+  sheet(
+    h("h2", {}, b.title),
+    h("div", { class: "list", style: { marginTop: "12px" } },
+      h("button", { class: "btn wide", onclick: () => { closeSheet(); renameBook(b); } }, "Переименовать том"),
+      h("button", { class: "btn wide danger", onclick: async () => {
+        closeSheet();
+        const n = pagesOf(b.id).length;
+        if (!(await confirmSheet("Удалить том?", n ? `Вместе с ним удалятся ${n} ${plural(n, PAGES)}. Выборы маркеров останутся в памяти подбора.` : "", "Удалить", true))) return;
+        for (const p of pagesOf(b.id)) await db.del("projects", p.id);
+        await db.del("books", b.id);
+        await loadAll();
+        location.hash = "#/";
+      } }, "Удалить том")),
+  );
+}
+
+const pageFields = (p = {}) => [
+  { name: "page", label: "Номер страницы", value: p.page || "", placeholder: "Например, 10", inputmode: "numeric" },
+  { name: "name", label: "Название, если хочешь", value: p.name || "", placeholder: "Например, Белоснежка" },
+];
+
+async function newPage(b) {
+  const v = await form("Новая страница", pageFields(), "Создать", (x) => x.page || x.name);
+  if (!v) return;
+  const p = { id: db.uid(), bookId: b.id, page: v.page, name: v.name, created: Date.now(), updated: Date.now(),
+    entries: [], paper: null, image: null, legendSource: null, answer: null, answerThumb: null };
   await saveProject(p);
   location.hash = "#/p/" + p.id;
 }
 
-// ---------------------------------------------------------------- one project
-function viewProject(id) {
+// ---------------------------------------------------------------- one page
+function viewPage(id) {
   const p = state.projects.find((x) => x.id === id);
   if (!p) { location.hash = "#/"; return; }
+  const b = bookOf(p.bookId);
   const done = p.entries.filter((e) => e.done).length;
   const header = h("header", { class: "topbar" },
-    h("button", { class: "back", onclick: () => { location.hash = "#/"; } }, "‹ Раскраски"),
-    h("h1", { class: "title", onclick: () => renameProject(p) }, p.title),
+    h("button", { class: "back", onclick: () => { location.hash = b ? "#/b/" + b.id : "#/"; } }, "‹ " + (b?.title || "Раскраски")),
+    h("h1", { class: "title", onclick: () => editPage(p) }, pageLabel(p)),
     h("p", { class: "subtitle" }, p.entries.length ? `Закрашено ${done} из ${p.entries.length}` : "Легенды пока нет"),
     p.entries.length ? progressStrip(p) : null);
 
+  const picture = p.answer instanceof Blob
+    ? h("button", { class: "answer", onclick: () => openImageViewer(p.answer, pageLabel(p)), "aria-label": "Открыть готовую картинку" },
+      h("img", { src: blobUrl(p.answer), alt: "Готовая картинка: " + pageLabel(p) }))
+    : h("button", { class: "answer-add", onclick: () => attachAnswer(p) }, "Добавить готовую картинку");
+
+  const menu = h("div", { class: "btn-row", style: { marginTop: "18px" } }, h("button", { class: "btn", onclick: () => pageMenu(p) }, "Страница…"));
+
   if (!p.entries.length) {
-    return screen("projects", header, h("div", { class: "empty-state" },
-      h("p", {}, "Сфотографируй легенду так, чтобы рядом было видно белую бумагу. Потом по очереди тапнешь по квадратам."),
-      h("div", { class: "btn-row" },
-        h("button", { class: "btn primary", onclick: () => legendFromPhoto(p) }, "Сфотографировать легенду")),
-      h("div", { class: "btn-row" },
-        h("button", { class: "btn ghost", onclick: () => addManual(p) }, "Добавить метку без фото"))));
+    return screen("projects", header, picture, h("div", { class: "empty-state", style: { paddingTop: "8px" } },
+      h("p", {}, p.answer
+        ? "Легенду можно разметить прямо на готовой картинке или по фото страницы: тап по белой бумаге, потом по квадратам по порядку."
+        : "Сфотографируй легенду так, чтобы рядом было видно белую бумагу. Потом по очереди тапнешь по квадратам."),
+      h("div", { class: "list" },
+        p.answer ? h("button", { class: "btn primary wide", onclick: () => legendFromAnswer(p) }, "Разметить по готовой картинке") : null,
+        h("button", { class: "btn wide" + (p.answer ? "" : " primary"), onclick: () => legendFromPhoto(p) }, "Сфотографировать легенду"),
+        h("button", { class: "btn ghost wide", onclick: () => addManual(p) }, "Добавить метку без фото"))), menu);
   }
 
   const rows = p.entries.map((e) => {
     const t = pickTitle(e.pick);
     const check = h("button", { class: "check", "aria-pressed": e.done ? "true" : "false", "aria-label": e.done ? "Снять отметку" : "Отметить закрашенным",
-      onclick: async (ev) => { ev.stopPropagation(); e.done = !e.done; await saveProject(p); viewProject(p.id); } });
+      onclick: async (ev) => { ev.stopPropagation(); e.done = !e.done; await saveProject(p); viewPage(p.id); } });
     return h("div", { class: "row" + (e.done ? " done" : ""), role: "button", tabindex: "0",
       onclick: () => openPick(p, e), onkeydown: (ev) => { if (ev.key === "Enter") openPick(p, e); } },
       legendSquare(e),
@@ -141,34 +275,51 @@ function viewProject(id) {
         t?.where ? h("div", { class: "meta" }, t.where) : null),
       check);
   });
-  screen("projects", header,
-    h("div", { class: "list" }, rows),
-    h("div", { class: "btn-row", style: { marginTop: "18px" } },
-      h("button", { class: "btn", onclick: () => projectMenu(p) }, "Легенда и раскраска…")),
-  );
+  screen("projects", header, picture, h("div", { class: "list" }, rows), menu);
   // screenshot helper for the demo data only: ?demo=1&pick=<entry id>
   const qs = new URLSearchParams(location.search);
   if (qs.has("demo") && qs.get("pick")) { const e = p.entries.find((x) => x.id === qs.get("pick")); if (e) openPick(p, e); }
 }
 
-async function renameProject(p) {
-  const t = await ask("Название раскраски", { value: p.title });
-  if (!t) return;
-  p.title = t; await saveProject(p); viewProject(p.id);
+async function editPage(p) {
+  const v = await form("Страница", pageFields(p), "Сохранить", (x) => x.page || x.name);
+  if (!v) return;
+  p.page = v.page; p.name = v.name;
+  await saveProject(p); viewPage(p.id);
+}
+
+/** Finished picture of the page. Called straight from a tap: the photo picker needs the user gesture. */
+async function attachAnswer(p) {
+  const file = await pickImage();
+  if (!file) return;
+  toast("Сохраняю картинку…", 1200);
+  p.answer = await downscale(file, 2000, 0.85);
+  p.answerThumb = await downscale(file, 360, 0.8);
+  await saveProject(p);
+  viewPage(p.id);
 }
 
 async function legendFromPhoto(p) {
   const file = await pickImage();
   if (!file) return;
-  const res = await markup(p, file);
-  if (res) { await saveProject(res); }
-  viewProject(p.id);
+  const photo = await downscale(file, 2400, 0.85);
+  const res = await markup(p, photo, true);
+  if (res) { Object.assign(p, res, { image: photo, legendSource: "photo" }); await saveProject(p); }
+  viewPage(p.id);
+}
+
+async function legendFromAnswer(p) {
+  const res = await markup(p, p.answer, true);
+  if (res) { Object.assign(p, res, { image: null, legendSource: "answer" }); await saveProject(p); }
+  viewPage(p.id);
 }
 
 async function editLegend(p) {
-  const res = await markup(p, null);
-  if (res) await saveProject(res);
-  viewProject(p.id);
+  const src = p.legendSource === "answer" ? p.answer : p.image;
+  if (!(src instanceof Blob)) return;
+  const res = await markup(p, src, false);
+  if (res) { Object.assign(p, res); await saveProject(p); }
+  viewPage(p.id);
 }
 
 async function addManual(p) {
@@ -177,24 +328,47 @@ async function addManual(p) {
   if (p.entries.some((e) => e.label === label)) { toast(`Метка «${label}» уже есть`); return; }
   p.entries.push({ id: db.uid(), label, rgb: null, pos: null, lab: null, hex: null, pick: null, done: false });
   await saveProject(p);
-  viewProject(p.id);
+  viewPage(p.id);
 }
 
-function projectMenu(p) {
+function pageMenu(p) {
+  const act = (label, fn, cls = "") => h("button", { class: "btn wide " + cls, onclick: () => { closeSheet(); fn(); } }, label);
+  const canEdit = (p.legendSource === "answer" && p.answer) || p.image;
   sheet(
-    h("h2", {}, p.title),
-    h("div", { class: "list", style: { marginTop: "12px" } },
-      p.image ? h("button", { class: "btn wide", onclick: () => { closeSheet(); editLegend(p); } }, "Доразметить легенду на том же фото") : null,
-      h("button", { class: "btn wide", onclick: () => { closeSheet(); legendFromPhoto(p); } }, p.image ? "Разметить заново по новому фото" : "Сфотографировать легенду"),
-      h("button", { class: "btn wide", onclick: () => { closeSheet(); addManual(p); } }, "Добавить метку без фото"),
-      h("button", { class: "btn wide", onclick: () => { closeSheet(); renameProject(p); } }, "Переименовать"),
-      h("button", { class: "btn wide danger", onclick: async () => {
-        closeSheet();
-        if (!(await confirmSheet("Удалить раскраску?", "Твои выборы маркеров останутся в памяти подбора.", "Удалить", true))) return;
+    h("h2", {}, pageLabel(p)),
+    h("h3", { class: "section-h" }, "Легенда"),
+    h("div", { class: "list" },
+      canEdit && p.entries.length ? act("Доразметить легенду", () => editLegend(p)) : null,
+      p.answer ? act(p.entries.length ? "Разметить заново по готовой картинке" : "Разметить по готовой картинке", () => legendFromAnswer(p)) : null,
+      act(p.entries.length ? "Разметить заново по новому фото" : "Сфотографировать легенду", () => legendFromPhoto(p)),
+      act("Добавить метку без фото", () => addManual(p))),
+    h("h3", { class: "section-h" }, "Готовая картинка"),
+    h("div", { class: "list" },
+      act(p.answer ? "Заменить готовую картинку" : "Добавить готовую картинку", () => attachAnswer(p)),
+      p.answer ? act("Убрать готовую картинку", async () => {
+        if (p.legendSource === "answer" && p.entries.length && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
+        p.answer = null; p.answerThumb = null; await saveProject(p); viewPage(p.id);
+      }, "danger") : null),
+    h("h3", { class: "section-h" }, "Страница"),
+    h("div", { class: "list" },
+      act("Номер и название", () => editPage(p)),
+      state.books.length > 1 ? act("Перенести в другой том", () => moveToBook(p)) : null,
+      act("Удалить страницу", async () => {
+        if (!(await confirmSheet("Удалить страницу?", "Выборы маркеров останутся в памяти подбора.", "Удалить", true))) return;
         await db.del("projects", p.id);
         state.projects = state.projects.filter((x) => x.id !== p.id);
-        location.hash = "#/";
-      } }, "Удалить раскраску")),
+        location.hash = "#/b/" + p.bookId;
+      }, "danger")),
+  );
+}
+
+function moveToBook(p) {
+  sheet(
+    h("h2", {}, "В какой том?"),
+    h("div", { class: "list", style: { marginTop: "12px" } }, state.books.filter((b) => b.id !== p.bookId).map((b) =>
+      h("button", { class: "row", onclick: async () => {
+        p.bookId = b.id; await saveProject(p); closeSheet(); toast("Перенесено в «" + b.title + "»"); viewPage(p.id);
+      } }, bookCover(b), h("div", { class: "grow" }, h("div", { class: "code" }, b.title))))),
   );
 }
 
@@ -231,11 +405,12 @@ function pickContent(p, e, ui, rerender) {
   const choose = async (pick) => {
     e.pick = pick;
     await saveProject(p);
+    const b = bookOf(p.bookId);
     const rec = { id: pickKey(p, e), lab: e.lab, markerId: pick.markerId || null, manual: pick.manual || null,
-      projectId: p.id, projectTitle: p.title, label: e.label, ts: Date.now() };
+      projectId: p.id, projectTitle: [b?.title, pageLabel(p)].filter(Boolean).join(", "), label: e.label, ts: Date.now() };
     if (e.lab) { await db.put("picks", rec); state.picks = state.picks.filter((x) => x.id !== rec.id).concat(rec); }
     closeSheet();
-    viewProject(p.id);
+    viewPage(p.id);
   };
   const curId = e.pick?.markerId;
 
@@ -297,7 +472,7 @@ function pickContent(p, e, ui, rerender) {
     out.push(h("div", { class: "btn-row" }, h("button", { class: "btn danger wide", onclick: async () => {
       e.pick = null; await saveProject(p);
       await db.del("picks", pickKey(p, e)); state.picks = state.picks.filter((x) => x.id !== pickKey(p, e));
-      closeSheet(); viewProject(p.id);
+      closeSheet(); viewPage(p.id);
     } }, "Убрать выбор")));
   }
   return out;
@@ -345,22 +520,23 @@ async function viewBackup() {
     try {
       const data = JSON.parse(await f.text());
       const n = data.projects?.length ?? 0;
-      if (!(await confirmSheet("Загрузить копию?", `Всё, что сейчас в приложении, заменится копией от ${new Date(data.exported).toLocaleString("ru-RU")} (раскрасок: ${n}).`, "Заменить", true))) return;
+      if (!(await confirmSheet("Загрузить копию?", `Всё, что сейчас в приложении, заменится копией от ${new Date(data.exported).toLocaleString("ru-RU")} (страниц: ${n}).`, "Заменить", true))) return;
       await db.importAll(data);
-      await loadAll(); await syncLibrary(); await loadAll();
+      await loadAll(); await syncLibrary(); await loadAll(); await migrateOrphans();
       toast("Копия загружена");
       viewBackup();
     } catch (err) { toast("Не получилось: " + err.message, 4000); }
   });
   const stat = (k, v) => h("div", { class: "row", style: { minHeight: "48px" } }, h("span", { class: "grow" }, k), h("span", { class: "code", style: { fontSize: "16px" } }, v));
   screen("backup", header,
-    h("p", { style: { margin: "4px 4px 14px" } }, "Все данные хранятся только на этом телефоне. Сохраняй копию после каждой раскраски: её можно положить в «Файлы» или iCloud Drive."),
+    h("p", { style: { margin: "4px 4px 14px" } }, "Все данные хранятся только на этом телефоне. Сохраняй копию после каждой раскраски: её можно положить в «Файлы» или iCloud Drive. Готовые картинки входят в копию, поэтому файл может быть большим."),
     h("div", { class: "list" },
       h("button", { class: "btn primary wide", onclick: exportBackup }, "Сохранить копию"),
       h("button", { class: "btn wide", onclick: () => fileIn.click() }, "Загрузить копию"), fileIn),
     h("h3", { class: "section-h" }, "Что сейчас в приложении"),
     h("div", { class: "list" },
-      stat("Раскрасок", String(state.projects.length)),
+      stat("Томов", String(state.books.length)),
+      stat("Страниц", String(state.projects.length)),
       stat("Запомненных выборов", String(state.picks.length)),
       stat("Маркеров в библиотеке", String(state.markers.length)),
       stat("Версия библиотеки", state.libraryVersion || "нет"),
@@ -390,6 +566,7 @@ async function start() {
   await loadAll();
   if (await syncLibrary()) await loadAll();
   if (new URLSearchParams(location.search).has("demo") && !state.projects.length) await loadDemo();
+  await migrateOrphans();
   window.addEventListener("hashchange", route);
   route();
   state.persisted = await db.requestPersistence();
@@ -399,7 +576,15 @@ async function start() {
 async function loadDemo() {
   try {
     const demo = await (await fetch("tests/demo.json")).json();
-    for (const p of demo.projects) await db.put("projects", p);
+    for (const b of demo.books || []) await db.put("books", b);
+    for (const p of demo.projects) {
+      if (p.answerFile) {
+        const res = await fetch(p.answerFile).catch(() => null);
+        if (res?.ok) { const blob = await res.blob(); p.answer = await downscale(blob, 2000); p.answerThumb = await downscale(blob, 360, 0.8); }
+        delete p.answerFile;
+      }
+      await db.put("projects", p);
+    }
     for (const k of demo.picks || []) await db.put("picks", k);
     await loadAll();
   } catch { /* demo is optional */ }

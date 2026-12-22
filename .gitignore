@@ -4,3 +4,4 @@ tests/legend_photo.jpg
 *.HEIC
 __pycache__/
 node_modules/
+tests/demo_answer.jpg

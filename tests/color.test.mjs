@@ -1,7 +1,7 @@
 // Run: node tests/color.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { deltaE2000, rgbToLab, labToHex, xyzToLab, labToXyz, dominantColor, paperColor } from "../js/color.js";
+import { deltaE2000, rgbToLab, labToHex, xyzToLab, labToXyz, dominantColor, paperColor, swatchColor } from "../js/color.js";
 import { shortlist, remembered, nextLabel, DEFAULT_LABELS } from "../js/match.js";
 
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) < eps, `${msg}: ${a} vs ${b}`);
@@ -33,6 +33,17 @@ for (let i = 0; i < 80; i++) px.push(200, 40, 50, 255);
 for (let i = 0; i < 20; i++) px.push(250, 250, 250, 255);
 assert.deepEqual(dominantColor(new Uint8ClampedArray(px)), [200, 40, 50]);
 assert.deepEqual(paperColor(new Uint8ClampedArray(px)), [250, 250, 250]);
+// Tap in the middle of a glyph: 40% white glyph + 25% paper gap + 35% maroon square -> maroon
+const tap = [];
+for (let i = 0; i < 40; i++) tap.push(246, 244, 240, 255);
+for (let i = 0; i < 25; i++) tap.push(250, 250, 248, 255);
+for (let i = 0; i < 35; i++) tap.push(96, 30, 28, 255);
+assert.deepEqual(swatchColor(new Uint8ClampedArray(tap), [250, 250, 248]), [96, 30, 28]);
+// Light square with a dark glyph in the middle: dark glyph is the minority -> salmon
+const tap2 = [];
+for (let i = 0; i < 30; i++) tap2.push(40, 30, 30, 255);
+for (let i = 0; i < 70; i++) tap2.push(226, 150, 115, 255);
+assert.deepEqual(swatchColor(new Uint8ClampedArray(tap2), [250, 250, 248]), [226, 150, 115]);
 
 // Shortlist: neutral rule, statuses, metallic exclusion
 const ms = [

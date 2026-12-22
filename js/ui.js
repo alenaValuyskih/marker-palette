@@ -85,6 +85,38 @@ export function ask(title, { value = "", placeholder = "", ok = "Сохрани�
   });
 }
 
+/**
+ * Several text fields in one sheet. Resolves with {name: value} or null.
+ * @param {Array<{name:string,label:string,value?:string,placeholder?:string,inputmode?:string}>} fields
+ */
+export function form(title, fields, ok = "Сохранить", valid = () => true) {
+  return new Promise((resolve) => {
+    const inputs = fields.map((f) => h("input", { class: "field", value: f.value || "", placeholder: f.placeholder || "", inputmode: f.inputmode || null, enterkeyhint: "next" }));
+    const values = () => Object.fromEntries(fields.map((f, i) => [f.name, inputs[i].value.trim()]));
+    const done = (v) => { closeSheet(); resolve(v); };
+    const submit = () => { const v = values(); if (valid(v)) done(v); else inputs[0].focus(); };
+    inputs.forEach((inp, i) => inp.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      if (i < inputs.length - 1) inputs[i + 1].focus(); else submit();
+    }));
+    sheet(
+      h("h2", {}, title),
+      fields.map((f, i) => h("label", { class: "meta", style: { display: "block", margin: "14px 4px 6px" } }, f.label, inputs[i])),
+      h("div", { class: "btn-row" },
+        h("button", { class: "btn", onclick: () => done(null) }, "Отмена"),
+        h("button", { class: "btn primary", onclick: submit }, ok)),
+    );
+  });
+}
+
+/** Russian plural: plural(5, ["страница", "страницы", "страниц"]) -> "страниц". */
+export function plural(n, [one, few, many]) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
 export function confirmSheet(title, text, ok = "Да", danger = false) {
   return new Promise((resolve) => {
     const done = (v) => { closeSheet(); resolve(v); };

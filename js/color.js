@@ -124,6 +124,24 @@ export function dominantColor(data) {
   return [med(0), med(1), med(2)];
 }
 
+/**
+ * Colour of a legend square around a tap, robust to the printed glyph and to paper gaps:
+ * pixels close to the paper colour (white glyphs, gaps between squares) are dropped first,
+ * then dominantColor() splits off dark glyphs. Very pale squares fall back to all pixels.
+ */
+export function swatchColor(data, paper) {
+  if (!paper) return dominantColor(data);
+  const keep = [];
+  let total = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    total++;
+    const d = Math.hypot(data[i] - paper[0], data[i + 1] - paper[1], data[i + 2] - paper[2]);
+    if (d > 28) keep.push(data[i], data[i + 1], data[i + 2], 255);
+  }
+  if (keep.length / 4 < total * 0.2) return dominantColor(data);
+  return dominantColor(new Uint8ClampedArray(keep));
+}
+
 /** Bright paper colour of a region: median of the brightest quarter of pixels. */
 export function paperColor(data) {
   const px = [];

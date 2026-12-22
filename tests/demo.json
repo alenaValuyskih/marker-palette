@@ -1,10 +1,26 @@
 {
+ "books": [
+  {
+   "id": "book1",
+   "title": "Disney Принцессы, том 1",
+   "created": 1797902314741,
+   "updated": 1797902314741
+  },
+  {
+   "id": "book2",
+   "title": "Аниме",
+   "created": 1797902313741,
+   "updated": 1797902313741
+  }
+ ],
  "projects": [
   {
    "id": "demo10",
-   "title": "Белоснежка, стр. 10",
-   "created": 1797899925068,
-   "updated": 1797899925068,
+   "bookId": "book1",
+   "page": "10",
+   "name": "Белоснежка",
+   "created": 1797902314741,
+   "updated": 1797902314741,
    "entries": [
     {
      "id": "e0",
@@ -458,7 +474,21 @@
     }
    ],
    "paper": null,
-   "image": null
+   "image": null,
+   "legendSource": null,
+   "answerFile": "tests/demo_answer.jpg"
+  },
+  {
+   "id": "demo12",
+   "bookId": "book1",
+   "page": "12",
+   "name": "",
+   "created": 1797902314741,
+   "updated": 1797902314736,
+   "entries": [],
+   "paper": null,
+   "image": null,
+   "legendSource": null
   }
  ],
  "picks": [
@@ -472,9 +502,9 @@
    "markerId": "infiart:S119",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "1",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e1",
@@ -486,9 +516,9 @@
    "markerId": "infiart:B1111",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "2",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e3",
@@ -500,9 +530,9 @@
    "markerId": "infiart:B276",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "4",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e4",
@@ -514,9 +544,9 @@
    "markerId": "infiart:P548",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "5",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e5",
@@ -528,9 +558,9 @@
    "markerId": "infiart:P366",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "6",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e7",
@@ -542,9 +572,9 @@
    "markerId": "infiart:R344",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "8",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e8",
@@ -556,9 +586,9 @@
    "markerId": "infiart:R129",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "9",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e10",
@@ -570,9 +600,9 @@
    "markerId": null,
    "manual": "CB906 Languo",
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "a",
-   "ts": 1797899925068
+   "ts": 1797902314741
   },
   {
    "id": "demo10:e16",
@@ -584,9 +614,9 @@
    "markerId": "infiart:GY506",
    "manual": null,
    "projectId": "demo10",
-   "projectTitle": "Белоснежка, стр. 10",
+   "projectTitle": "Disney Принцессы, том 1, Стр. 10, Белоснежка",
    "label": "h",
-   "ts": 1797899925068
+   "ts": 1797902314741
   }
  ]
 }

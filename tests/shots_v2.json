@@ -1,0 +1,14 @@
+[
+  { "name": "v2_1_books", "url": "http://127.0.0.1:8765/?demo=1#/", "wait": 3500 },
+  { "name": "v2_2_book", "url": "http://127.0.0.1:8765/?demo=1#/b/book1" },
+  { "name": "v2_3_page", "url": "http://127.0.0.1:8765/?demo=1#/p/demo10" },
+  { "name": "v2_4_viewer", "url": "http://127.0.0.1:8765/?demo=1#/p/demo10", "eval": "document.querySelector('.answer').click()", "after": 1500 },
+  { "name": "v2_5_empty_page", "url": "http://127.0.0.1:8765/?demo=1#/p/demo12" },
+  { "name": "v2_6_new_page", "url": "http://127.0.0.1:8765/?demo=1#/b/book1", "eval": "document.querySelector('.fab').click()", "after": 700 },
+  { "name": "v2_7_page_menu", "url": "http://127.0.0.1:8765/?demo=1#/p/demo10", "eval": "[...document.querySelectorAll('button')].find(b => b.textContent === 'Страница…').click()", "after": 700 },
+  {
+    "name": "v2_8_markup_answer", "url": "http://127.0.0.1:8765/?demo=1#/", "print": true, "after": 600,
+    "eval": "(async () => { window.__mpDebug = null; const { markup } = await import('./js/legend.js'); const blob = await (await fetch('tests/demo_answer.jpg')).blob(); markup({ entries: [] }, blob, true); await new Promise(r => setTimeout(r, 1200)); const d = window.__mpDebug; d.zoom(4); d.tapImage(600, 1632); for (let i = 0; i < 24; i++) d.tapImage(120 + 40.7 * i, 1594); return JSON.stringify({ paper: d.paper().rgb, out: d.entries().map(e => e.label + ':' + e.hex) }); })()"
+  },
+  { "name": "v2_9_migration", "url": "http://127.0.0.1:8765/#/", "eval": "(async () => { const db = await import('./js/store.js'); await db.put('projects', { id: 'old1', title: 'Старая раскраска', created: 1, updated: 1, entries: [], paper: null, image: null }); location.reload(); })()", "after": 3000 }
+]
