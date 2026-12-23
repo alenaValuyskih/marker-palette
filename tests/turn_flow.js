@@ -21,7 +21,7 @@
   // 1. mark up on the finished picture, no turn: the reference
   const picks0 = (await page()).entries.filter((e) => e.pick).length;
   window.__mpDebug = null;
-  menu("Разметить заново по готовой картинке");
+  menu("Разметить по готовой картинке");
   await until(() => window.__mpDebug);
   let d = window.__mpDebug;
   d.zoom(4); d.tapImage(600, 1632);
@@ -49,7 +49,7 @@
   out.threeQuickTaps = { size: a3.size, thumb: [t3.w, t3.h], worstColorShift: +worst(ref, a3).toFixed(1), marksBack: p3.entries.every((e, i) => Math.hypot(e.pos[0] - p1.entries[i].pos[0], e.pos[1] - p1.entries[i].pos[1]) < 0.01), kb: [p1.answer.size, p3.answer.size].map((n) => Math.round(n / 1024)) };
 
   // 4. turn once more from the menu and open the markup for a look
-  menu("Повернуть картинку"); await wait(900);
+  menu("Повернуть готовую картинку"); await wait(900);
   window.__mpDebug = null;
   menu("Доразметить легенду");
   await until(() => window.__mpDebug);

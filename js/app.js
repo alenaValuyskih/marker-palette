@@ -7,7 +7,7 @@ import { downscale, turnImage, turnPoint, revokeBlobUrls } from "./images.js";
 import { pictureImg, showPicture } from "./pictures.js";
 import { openImageViewer } from "./viewer.js";
 
-const VERSION = 7; // the same number as in sw.js
+const VERSION = 8; // the same number as in sw.js
 
 const app = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
@@ -299,14 +299,14 @@ async function newPage(b) {
 }
 
 // ---------------------------------------------------------------- one page
-/** Picture of a page: a tap opens it full screen, the round button turns it. */
-function pictureCard(p, key, name, caption) {
+/** Picture of a page: a tap opens it full screen, the round button in the corner turns it. */
+function pictureCard(p, key, name, { caption = null, cls = "", corner = true } = {}) {
   const turn = () => turnPicture(p, key);
-  return h("figure", { class: "pic" },
+  return h("figure", { class: "pic " + cls },
     h("div", { class: "answer-box" },
       h("button", { class: "answer", onclick: async () => openImageViewer(await db.getPicture(p[key]), pageLabel(p), turn), "aria-label": "Открыть: " + name },
         pictureImg(p[key], name + ": " + pageLabel(p))),
-      turnButton(turn)),
+      corner ? turnButton(turn) : null),
     caption ? h("figcaption", { class: "meta" }, caption) : null);
 }
 
@@ -327,22 +327,13 @@ function viewPage(id) {
   const finished = p.entries.length > 0 && done === p.entries.length;
   const picture = h("div", { class: "pics" + (hasAnswer && hasResult ? " two" : "") },
     hasAnswer
-      ? pictureCard(p, "answer", "Готовая картинка", hasResult ? "Как задумано" : null)
+      ? pictureCard(p, "answer", "Готовая картинка", { caption: hasResult ? "Как задумано" : null })
       : h("button", { class: "answer-add", onclick: () => attachAnswer(p) }, "Добавить готовую картинку"),
     hasResult
-      ? pictureCard(p, "result", "Фото результата", "Что получилось")
+      ? pictureCard(p, "result", "Фото результата", { caption: "Что получилось" })
       : finished ? h("button", { class: "answer-add", onclick: () => attachResult(p) }, "Добавить фото того, что получилось") : null);
 
-  if (!p.entries.length) {
-    return screen("projects", header, picture, h("div", { class: "empty-state", style: { paddingTop: "8px" } },
-      h("p", {}, p.answer
-        ? "Легенду можно разметить прямо на готовой картинке или по фото страницы: тап по белой бумаге, потом по квадратам по порядку."
-        : "Сфотографируй легенду так, чтобы рядом было видно белую бумагу. Потом по очереди тапнешь по квадратам."),
-      h("div", { class: "list" },
-        p.answer ? h("button", { class: "btn primary wide", onclick: () => legendFromAnswer(p) }, "Разметить по готовой картинке") : null,
-        h("button", { class: "btn wide" + (p.answer ? "" : " primary"), onclick: () => legendFromPhoto(p) }, "Сфотографировать легенду"),
-        h("button", { class: "btn ghost wide", onclick: () => addManual(p) }, "Добавить метку без фото"))));
-  }
+  if (!p.entries.length) return screen("projects", header, picture, legendBlock(p));
 
   const rows = p.entries.map((e) => {
     const t = pickTitle(e.pick);
@@ -357,10 +348,35 @@ function viewPage(id) {
         t?.where ? h("div", { class: "meta" }, t.where) : null),
       check);
   });
-  screen("projects", header, picture, h("div", { class: "list" }, rows));
+  screen("projects", header, picture, legendBlock(p), h("div", { class: "list" }, rows));
   // screenshot helper for the demo data only: ?demo=1&pick=<entry id>
   const qs = new URLSearchParams(location.search);
   if (qs.has("demo") && qs.get("pick")) { const e = p.entries.find((x) => x.id === qs.get("pick")); if (e) openPick(p, e); }
+}
+
+/** «Легенда» of a page: its photo and the way to its marks. The finished picture is only a guide and stands apart. */
+function legendBlock(p) {
+  const marked = p.entries.length > 0;
+  const onPhoto = canCorrect(p) && markedKey(p) === "image";
+  const link = (label, run) => h("button", { class: "link", onclick: run }, label);
+  const head = h("div", { class: "section-row" },
+    h("h2", { class: "section-h" }, "Легенда"),
+    marked && !p.image ? link("Добавить фото", () => attachLegend(p)) : null,
+    marked && p.image && !onPhoto ? link("Разметить", () => markLegend(p, "image", true)) : null,
+    marked && (onPhoto || !p.image) && canCorrect(p) ? link("Доразметить", () => correctLegend(p)) : null,
+    // not in the corner of the photo as elsewhere: there it would cover the last squares
+    p.image ? turnButton(() => turnPicture(p, "image")) : null);
+  const photo = p.image ? pictureCard(p, "image", "Фото легенды", { cls: marked ? "low" : "", corner: false }) : null;
+  if (marked) return h("section", { class: "legend" }, head, photo);
+  return h("section", { class: "legend" }, head, photo,
+    h("p", { class: "legend-hint" }, p.image
+      ? "Тапни по белой бумаге рядом с легендой, потом по квадратам по порядку."
+      : "Сфотографируй легенду так, чтобы рядом было видно белую бумагу. Потом по очереди тапнешь по квадратам."),
+    h("div", { class: "list" },
+      p.image
+        ? h("button", { class: "btn primary wide", onclick: () => markLegend(p, "image", true) }, "Разметить легенду")
+        : h("button", { class: "btn primary wide", onclick: () => attachLegend(p) }, "Сфотографировать легенду"),
+      h("button", { class: "btn ghost wide", onclick: () => addManual(p) }, "Добавить метку без фото")));
 }
 
 async function toggleDone(p, e) {
@@ -395,6 +411,7 @@ async function pickPicture(maxSide, withThumb = true) {
 const attachAnswer = (p) => undisturbed(async () => {
   const pic = await pickPicture(2000);
   if (!pic) return;
+  releaseMarks(p, "answer");
   p.answer = pic.full; p.answerThumb = pic.thumb;
   await saveProject(p);
   viewPage(p.id);
@@ -418,62 +435,83 @@ function queueTurn(job) {
 }
 
 /**
- * Turn a picture of the page a quarter clockwise; a legend marked up on the finished picture turns along.
- * @param {"answer"|"result"} key
+ * Turn a picture of the page a quarter clockwise; the marks placed on it turn along.
+ * @param {"image"|"answer"|"result"} key
  */
 const turnPicture = (p, key) => queueTurn(async () => {
   const { blob, w, h: height } = await turnImage(await db.getPicture(p[key]), 1);
   const turned = await db.addPicture(blob);
-  if (key === "answer") {
-    p.answerThumb = await addThumb(blob);
-    if (p.legendSource === "answer") {
-      if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
-      for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
-    }
+  if (key === "answer") p.answerThumb = await addThumb(blob);
+  if (key === markedKey(p)) {
+    if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
+    for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
   }
   p[key] = turned;
   await saveProject(p);
   if (location.hash === "#/p/" + p.id) viewPage(p.id);
 });
 
+/** The picture of the page that the marks lie on: the legend photo, or the finished picture of volumes with the legend in the answers. */
+const markedKey = (p) => (p.legendSource === "answer" ? "answer" : "image");
+
+/** The marks still have their places on a picture, so more of them can be added there. */
+const canCorrect = (p) => !!p[markedKey(p)] && p.entries.some((e) => e.pos);
+
+/** The picture is being replaced or removed: marks placed on it keep colours and choices but lose their places. */
+function releaseMarks(p, key) {
+  if (key !== markedKey(p)) return;
+  p.paper = null; p.legendSource = null;
+  for (const e of p.entries) e.pos = null;
+}
+
 /**
  * Legend markup on a picture of the page. A picture turned during the markup is stored turned as well,
  * so that the marks stay on their squares.
- * @param {Blob|null} picture
- * @param {"photo"|"answer"} source  what the picture is: a legend photo or the finished picture
- * @param {boolean} fresh  a new markup (of a new photo or of the finished picture), not a correction of the current one
+ * @param {"image"|"answer"} key  the legend photo or the finished picture
+ * @param {boolean} fresh  a new markup, not a correction of the current one
  */
-const markLegend = (p, picture, source, fresh) => undisturbed(async () => {
+const markLegend = (p, key, fresh) => undisturbed(async () => {
+  await turning;
+  const picture = await db.getPicture(p[key]);
   if (!picture) return toast("Картинка потерялась, добавь её заново", 4000);
   const res = await markup(p, picture, fresh);
   if (res) {
-    const { turns, ...legend } = res;
-    const stored = turns ? (await turnImage(picture, turns)).blob : picture;
-    if (source === "answer") {
-      if (turns) { const answer = await db.addPicture(stored); p.answerThumb = await addThumb(stored); p.answer = answer; }
-      p.image = null;
-    } else if (fresh || turns) p.image = await db.addPicture(stored);
-    Object.assign(p, legend, { legendSource: source });
+    const { turns, paper, entries } = res;
+    if (turns) {
+      const { blob } = await turnImage(picture, turns);
+      const [full, thumb] = [await db.addPicture(blob), key === "answer" ? await addThumb(blob) : null];
+      p[key] = full;
+      if (thumb) p.answerThumb = thumb;
+    }
+    // marks that had no place on any picture (added by hand, or their photo was replaced) are not dropped by a new markup
+    const unplaced = fresh ? p.entries.filter((e) => !e.pos && !entries.some((x) => x.label === e.label)) : [];
+    Object.assign(p, { paper, entries: [...entries, ...unplaced], legendSource: key === "answer" ? "answer" : "photo" });
     await saveProject(p);
     await refreshMemory(p);
   }
   viewPage(p.id);
 });
 
-const legendFromPhoto = (p) => undisturbed(async () => {
-  const file = await pickImage();
-  if (file) await markLegend(p, await downscale(file, 2400, 0.85), "photo", true);
+const correctLegend = (p) => markLegend(p, markedKey(p), false);
+
+/** Photo of the legend. On a page without marks the markup opens at once. */
+const attachLegend = (p) => undisturbed(async () => {
+  const pic = await pickPicture(2400, false);
+  if (!pic) return;
+  releaseMarks(p, "image");
+  p.image = pic.full;
+  await saveProject(p);
+  viewPage(p.id);
+  if (!p.entries.length) await markLegend(p, "image", true);
 });
 
-async function legendFromAnswer(p) {
-  await turning;
-  await markLegend(p, await db.getPicture(p.answer), "answer", true);
-}
-
-async function editLegend(p) {
-  await turning;
-  const source = p.legendSource === "answer" ? "answer" : "photo";
-  await markLegend(p, await db.getPicture(source === "answer" ? p.answer : p.image), source, false);
+async function removeLegendPhoto(p) {
+  const placed = canCorrect(p) && markedKey(p) === "image";
+  if (!(await confirmSheet("Убрать фото легенды?", placed ? "Метки и маркеры останутся, но доразметить легенду будет не на чем." : "", "Убрать", true))) return;
+  releaseMarks(p, "image");
+  p.image = null;
+  await saveProject(p);
+  viewPage(p.id);
 }
 
 async function addManual(p) {
@@ -485,18 +523,20 @@ async function addManual(p) {
   viewPage(p.id);
 }
 
-/** Groups of the page's burger menu: legend, finished picture, photo of the result, the page itself. */
+/** Groups of the page's burger menu: marks, legend photo, finished picture, photo of the result, the page itself. */
 function pageMenu(p) {
-  const canEdit = (p.legendSource === "answer" && p.answer) || p.image;
   const marked = p.entries.length > 0;
   return [
     [
-      canEdit && marked && { label: "Доразметить легенду", run: () => editLegend(p) },
-      p.answer && { label: marked ? "Разметить заново по готовой картинке" : "Разметить по готовой картинке", run: () => legendFromAnswer(p) },
-      { label: marked ? "Разметить заново по новому фото" : "Сфотографировать легенду", run: () => legendFromPhoto(p) },
+      canCorrect(p) && { label: "Доразметить легенду", run: () => correctLegend(p) },
+      p.image && { label: marked ? "Разметить заново" : "Разметить легенду", run: () => markLegend(p, "image", true) },
+      p.answer && { label: "Разметить по готовой картинке", run: () => markLegend(p, "answer", true) },
       { label: "Добавить метку без фото", run: () => addManual(p) },
     ], [
-      p.answer && { label: "Повернуть картинку", run: () => turnPicture(p, "answer") },
+      { label: p.image ? "Заменить фото легенды" : marked ? "Добавить фото легенды" : "Сфотографировать легенду", run: () => attachLegend(p) },
+      p.image && { label: "Убрать фото легенды", danger: true, run: () => removeLegendPhoto(p) },
+    ], [
+      p.answer && { label: "Повернуть готовую картинку", run: () => turnPicture(p, "answer") },
       { label: p.answer ? "Заменить готовую картинку" : "Добавить готовую картинку", run: () => attachAnswer(p) },
       p.answer && { label: "Убрать готовую картинку", danger: true, run: () => removeAnswer(p) },
     ], [
@@ -512,7 +552,8 @@ function pageMenu(p) {
 }
 
 async function removeAnswer(p) {
-  if (p.legendSource === "answer" && p.entries.length && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
+  if (canCorrect(p) && markedKey(p) === "answer" && !(await confirmSheet("Убрать картинку?", "Легенда размечена на ней: метки останутся, но доразметить их будет не на чем.", "Убрать", true))) return;
+  releaseMarks(p, "answer");
   p.answer = null; p.answerThumb = null;
   await saveProject(p);
   viewPage(p.id);

@@ -46,7 +46,7 @@ try {
   await js("(async () => { const db = await import('./js/store.js'); for (const r of await db.getAll('picks')) await db.put('picks', { ...r, lab: [30, 5, -45] }); await db.put('picks', { id: 'demo10:gone', projectId: 'demo10', lab: [30, 5, -45], markerId: 'infiart:B276', label: 'z', ts: 1 }); location.reload(); })()");
   await sleep(300);
   await until("!!document.querySelector('.answer img')");
-  await js("window.__mpDebug = null; document.querySelector('.burger').click(); [...document.querySelectorAll('.menu button')].find((b) => b.textContent === 'Разметить заново по готовой картинке').click()");
+  await js("window.__mpDebug = null; document.querySelector('.burger').click(); [...document.querySelectorAll('.menu button')].find((b) => b.textContent === 'Разметить по готовой картинке').click()");
   await until("!!window.__mpDebug");
   await sleep(150);
 

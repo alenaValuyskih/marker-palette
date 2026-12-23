@@ -1,6 +1,6 @@
 // Offline shell. One version = one cache, filled once at install and never changed afterwards:
 // files of different versions must not meet on the device. Raise VERSION here and in js/app.js for every release.
-const VERSION = 7;
+const VERSION = 8;
 const CACHE = "markernitsa-v" + VERSION;
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",

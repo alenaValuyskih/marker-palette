@@ -14,10 +14,10 @@
 
   window.__mpDebug = null;
   [...document.querySelectorAll("main button")].find((b) => b.textContent === "Сфотографировать легенду").click();
-  await until(() => window.__mpDebug);
+  await until(() => window.__mpDebug && document.querySelector(".markup canvas").width !== 300); // the stage has got its size: 300 is a canvas nobody has sized yet
   document.querySelector(".markup .turn").click();
   window.__mpDebug.tapImage(20, 20); window.__mpDebug.tapImage(200, 200); window.__mpDebug.finish();
-  await until(async () => (await db.get("projects", "demo12")).image);
+  await until(async () => (await db.get("projects", "demo12")).entries.length);
   const p = await db.get("projects", "demo12");
   out.photo = { size: await size(await db.getPicture(p.image)), marks: p.entries.length, pos: p.entries[0].pos.map(Math.round), source: p.legendSource };
 

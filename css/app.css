@@ -323,6 +323,15 @@ label .field { margin-top: 6px; }
 .pics.two .answer img { height: 100%; }
 .pic figcaption { text-align: center; }
 .answer-box { position: relative; }
+/* legend of a page: its photo stands right above the marks; low once the marks are there and it is only looked up */
+.legend { margin-bottom: 8px; }
+.legend-hint { margin: 0 4px 14px; color: var(--ink-2); }
+.section-row { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.section-row .section-h { flex: 1; margin: 0 4px; font-size: 17px; color: var(--ink); }
+.link { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--accent); font-weight: 600; font-size: 15px; }
+.link:active { opacity: 0.6; }
+.pic.low .answer { min-height: 64px; margin-bottom: 8px; }
+.pic.low .answer img { max-height: 116px; }
 .answer-box .turn {
   position: absolute; right: 10px; top: 10px;
   background: var(--glass-strong); box-shadow: 0 1px 6px rgba(30, 34, 46, 0.2);
