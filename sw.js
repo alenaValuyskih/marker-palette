@@ -1,10 +1,10 @@
 // Offline shell. One version = one cache, filled once at install and never changed afterwards:
 // files of different versions must not meet on the device. Raise VERSION here and in js/app.js for every release.
-const VERSION = 6;
+const VERSION = 7;
 const CACHE = "markernitsa-v" + VERSION;
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/app.css",
-  "js/app.js", "js/ui.js", "js/store.js", "js/color.js", "js/match.js", "js/legend.js", "js/images.js", "js/viewer.js",
+  "js/app.js", "js/ui.js", "js/store.js", "js/color.js", "js/match.js", "js/legend.js", "js/images.js", "js/viewer.js", "js/pictures.js",
   "data/library.json", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
 ];
 

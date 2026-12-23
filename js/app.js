@@ -3,10 +3,11 @@ import { h, legendSquare, dab, dots, sheet, closeSheet, toast, ask, form, plural
 import * as db from "./store.js";
 import { shortlist, remembered, closeness } from "./match.js";
 import { markup, pickImage } from "./legend.js";
-import { downscale, turnImage, turnPoint, blobUrl, revokeBlobUrls } from "./images.js";
+import { downscale, turnImage, turnPoint, revokeBlobUrls } from "./images.js";
+import { pictureImg, showPicture } from "./pictures.js";
 import { openImageViewer } from "./viewer.js";
 
-const VERSION = 6; // the same number as in sw.js
+const VERSION = 7; // the same number as in sw.js
 
 const app = document.getElementById("app");
 const tabbar = document.getElementById("tabbar");
@@ -80,9 +81,22 @@ function pickTitle(pick) {
   return { code: pick.manual, where: "свой код", marker: null };
 }
 
+/**
+ * Write a record to the device. When that fails, the screen returns to what is really stored: nothing may look saved
+ * when it is not. The message is shown by the handler of unhandled rejections.
+ */
+async function save(name, rec) {
+  try {
+    await db.put(name, rec);
+  } catch (err) {
+    await loadAll().then(route, () => {});
+    throw new Error(`изменение не сохранилось, попробуй ещё раз (${err.message})`);
+  }
+}
+
 async function saveProject(p) {
   p.updated = Date.now();
-  await db.put("projects", p);
+  await save("projects", p);
   const i = state.projects.findIndex((x) => x.id === p.id);
   if (i >= 0) state.projects[i] = p; else state.projects.push(p);
   const b = bookOf(p.bookId);
@@ -91,7 +105,7 @@ async function saveProject(p) {
 
 async function saveBook(b) {
   b.updated = Date.now();
-  await db.put("books", b);
+  await save("books", b);
   if (!state.books.includes(b)) state.books.push(b);
   state.books.sort((a, c) => (c.updated || 0) - (a.updated || 0));
 }
@@ -133,14 +147,14 @@ function progressStrip(p) {
 
 /** Portrait thumbnail of a page: its finished picture, or a mosaic of its legend colours. */
 function pageThumb(p, cls = "") {
-  if (p?.answerThumb instanceof Blob) return h("img", { class: "thumb " + cls, src: blobUrl(p.answerThumb), alt: "" });
+  if (p?.answerThumb) return pictureImg(p.answerThumb, "", "thumb " + cls);
   const colors = (p?.entries || []).filter((e) => e.hex).slice(0, 12).map((e) => e.hex);
   return h("span", { class: "thumb mosaic " + cls, "aria-hidden": "true" }, colors.map((c) => h("i", { style: { background: c } })));
 }
 
 /** Cover of a volume: its own picture, else the finished picture of the page changed last, else that page's legend colours. */
 const bookCover = (b) => {
-  if (b.coverThumb instanceof Blob) return h("img", { class: "thumb", src: blobUrl(b.coverThumb), alt: "" });
+  if (b.coverThumb) return pictureImg(b.coverThumb, "", "thumb");
   const pages = pagesOf(b.id);
   const withPic = pages.filter((p) => p.answerThumb).sort((x, y) => (y.updated || 0) - (x.updated || 0))[0];
   return pageThumb(withPic || pages.sort((x, y) => (y.updated || 0) - (x.updated || 0))[0]);
@@ -216,13 +230,14 @@ async function renameBook(b) {
 
 /** Tap on the cover: no own picture yet -> straight to the photo picker, otherwise show it with replace / remove. */
 function editCover(b) {
-  if (!(b.cover instanceof Blob)) return attachCover(b);
-  const img = h("img", { class: "cover-full", src: blobUrl(b.cover), alt: "Обложка: " + b.title });
+  if (!b.cover) return attachCover(b);
+  const img = h("img", { class: "cover-full" });
+  showPicture(img, b.cover, "Обложка: " + b.title);
   sheet(
     h("h2", {}, "Обложка тома"),
     img,
     h("div", { class: "list" },
-      h("button", { class: "btn wide", onclick: async () => { await turnCover(b); img.src = blobUrl(b.cover); } }, "Повернуть обложку"),
+      h("button", { class: "btn wide", onclick: async () => { await turnCover(b); await showPicture(img, b.cover); } }, "Повернуть обложку"),
       h("button", { class: "btn wide", onclick: () => { closeSheet(); attachCover(b); } }, "Заменить обложку"),
       h("button", { class: "btn wide danger", onclick: async () => {
         closeSheet();
@@ -241,9 +256,9 @@ const attachCover = (b) => undisturbed(async () => {
 });
 
 const turnCover = (b) => queueTurn(async () => {
-  const { blob } = await turnImage(b.cover, 1);
-  const thumb = await downscale(blob, 360, 0.8);
-  b.cover = blob; b.coverThumb = thumb;
+  const { blob } = await turnImage(await db.getPicture(b.cover), 1);
+  const [cover, coverThumb] = [await db.addPicture(blob), await addThumb(blob)];
+  Object.assign(b, { cover, coverThumb });
   await saveBook(b);
   if (location.hash === "#/b/" + b.id) viewBook(b.id);
 });
@@ -284,21 +299,12 @@ async function newPage(b) {
 }
 
 // ---------------------------------------------------------------- one page
-const pictures = new WeakMap();
-
-/** Image element of a stored picture. A redraw moves the loaded element instead of loading it again, so nothing jumps. */
-function pictureImg(blob, alt) {
-  let img = pictures.get(blob);
-  if (!img?.isConnected) { img = h("img", { src: blobUrl(blob), alt }); pictures.set(blob, img); }
-  return img;
-}
-
 /** Picture of a page: a tap opens it full screen, the round button turns it. */
 function pictureCard(p, key, name, caption) {
   const turn = () => turnPicture(p, key);
   return h("figure", { class: "pic" },
     h("div", { class: "answer-box" },
-      h("button", { class: "answer", onclick: () => openImageViewer(p[key], pageLabel(p), turn), "aria-label": "Открыть: " + name },
+      h("button", { class: "answer", onclick: async () => openImageViewer(await db.getPicture(p[key]), pageLabel(p), turn), "aria-label": "Открыть: " + name },
         pictureImg(p[key], name + ": " + pageLabel(p))),
       turnButton(turn)),
     caption ? h("figcaption", { class: "meta" }, caption) : null);
@@ -317,7 +323,7 @@ function viewPage(id) {
     h("p", { class: "subtitle" }, p.entries.length ? `Закрашено ${done} из ${p.entries.length}` : "Легенды пока нет"),
     p.entries.length ? progressStrip(p) : null);
 
-  const hasAnswer = p.answer instanceof Blob, hasResult = p.result instanceof Blob;
+  const hasAnswer = !!p.answer, hasResult = !!p.result;
   const finished = p.entries.length > 0 && done === p.entries.length;
   const picture = h("div", { class: "pics" + (hasAnswer && hasResult ? " two" : "") },
     hasAnswer
@@ -372,17 +378,17 @@ async function editPage(p) {
   await saveProject(p); viewPage(p.id);
 }
 
-/** Pick a picture and make its stored copies. Call straight from a tap: the photo picker needs the user gesture. */
+/** Store the small copy of a picture for the lists. Returns its id. */
+const addThumb = async (blob) => db.addPicture(await downscale(blob, 360, 0.8));
+
+/** Pick a picture and store it. Returns the ids of its copies. Call straight from a tap: the photo picker needs the user gesture. */
 async function pickPicture(maxSide, withThumb = true) {
   const file = await pickImage();
   if (!file) return null;
   toast("Сохраняю картинку…", 1200);
-  try {
-    return { full: await downscale(file, maxSide, 0.85), thumb: withThumb ? await downscale(file, 360, 0.8) : null };
-  } catch {
-    toast("Не получилось открыть эту картинку", 4000);
-    return null;
-  }
+  const full = await downscale(file, maxSide, 0.85).catch(() => null);
+  if (!full) { toast("Не получилось открыть эту картинку", 4000); return null; }
+  return { full: await db.addPicture(full), thumb: withThumb ? await addThumb(full) : null };
 }
 
 /** Finished picture of the page. */
@@ -416,15 +422,16 @@ function queueTurn(job) {
  * @param {"answer"|"result"} key
  */
 const turnPicture = (p, key) => queueTurn(async () => {
-  const { blob, w, h: height } = await turnImage(p[key], 1);
+  const { blob, w, h: height } = await turnImage(await db.getPicture(p[key]), 1);
+  const turned = await db.addPicture(blob);
   if (key === "answer") {
-    p.answerThumb = await downscale(blob, 360, 0.8);
+    p.answerThumb = await addThumb(blob);
     if (p.legendSource === "answer") {
       if (p.paper?.pos) p.paper = { ...p.paper, pos: turnPoint(p.paper.pos, w, height, 1) };
       for (const e of p.entries) if (e.pos) e.pos = turnPoint(e.pos, w, height, 1);
     }
   }
-  p[key] = blob;
+  p[key] = turned;
   await saveProject(p);
   if (location.hash === "#/p/" + p.id) viewPage(p.id);
 });
@@ -432,18 +439,20 @@ const turnPicture = (p, key) => queueTurn(async () => {
 /**
  * Legend markup on a picture of the page. A picture turned during the markup is stored turned as well,
  * so that the marks stay on their squares.
+ * @param {Blob|null} picture
  * @param {"photo"|"answer"} source  what the picture is: a legend photo or the finished picture
+ * @param {boolean} fresh  a new markup (of a new photo or of the finished picture), not a correction of the current one
  */
 const markLegend = (p, picture, source, fresh) => undisturbed(async () => {
+  if (!picture) return toast("Картинка потерялась, добавь её заново", 4000);
   const res = await markup(p, picture, fresh);
   if (res) {
     const { turns, ...legend } = res;
     const stored = turns ? (await turnImage(picture, turns)).blob : picture;
-    if (source === "photo") p.image = stored;
-    else {
+    if (source === "answer") {
+      if (turns) { const answer = await db.addPicture(stored); p.answerThumb = await addThumb(stored); p.answer = answer; }
       p.image = null;
-      if (turns) { p.answerThumb = await downscale(stored, 360, 0.8); p.answer = stored; }
-    }
+    } else if (fresh || turns) p.image = await db.addPicture(stored);
     Object.assign(p, legend, { legendSource: source });
     await saveProject(p);
     await refreshMemory(p);
@@ -458,14 +467,13 @@ const legendFromPhoto = (p) => undisturbed(async () => {
 
 async function legendFromAnswer(p) {
   await turning;
-  await markLegend(p, p.answer, "answer", true);
+  await markLegend(p, await db.getPicture(p.answer), "answer", true);
 }
 
 async function editLegend(p) {
   await turning;
   const source = p.legendSource === "answer" ? "answer" : "photo";
-  const picture = source === "answer" ? p.answer : p.image;
-  if (picture instanceof Blob) await markLegend(p, picture, source, false);
+  await markLegend(p, await db.getPicture(source === "answer" ? p.answer : p.image), source, false);
 }
 
 async function addManual(p) {
@@ -542,7 +550,7 @@ const pickKey = (p, e) => `${p.id}:${e.id}`;
 async function remember(p, e, ts = Date.now()) {
   const rec = { id: pickKey(p, e), lab: e.lab, markerId: e.pick.markerId || null, manual: e.pick.manual || null,
     projectId: p.id, projectTitle: [bookOf(p.bookId)?.title, pageLabel(p)].filter(Boolean).join(", "), label: e.label, ts };
-  await db.put("picks", rec);
+  await save("picks", rec);
   state.picks = state.picks.filter((x) => x.id !== rec.id).concat(rec);
 }
 
@@ -674,7 +682,7 @@ function viewMarkers(setId) {
   if (!set) return screen("markers", header, h("p", { class: "empty-state" }, "Библиотека ещё не загрузилась. Открой приложение с интернетом один раз."));
 
   const loc = h("input", { class: "field", placeholder: "Например, верхний ящик", value: set.location || "" });
-  loc.addEventListener("change", async () => { set.location = loc.value.trim(); await db.put("sets", set); toast("Сохранено"); });
+  loc.addEventListener("change", async () => { set.location = loc.value.trim(); await save("sets", set); toast("Сохранено"); });
   const search = h("input", { class: "field", placeholder: "Найти код", autocomplete: "off", autocapitalize: "characters" });
   const grid = h("div", { class: "mgrid" });
   const counts = h("p", { class: "meta", style: { margin: "6px 4px 10px" } });
@@ -685,7 +693,7 @@ function viewMarkers(setId) {
     const n = (st) => all.filter((m) => m.status === st).length;
     counts.textContent = `${all.length} маркеров: есть ${n("ok")}, засохло ${n("dry")}, нет ${n("missing")}. Нажми на маркер, чтобы сменить отметку.`;
     grid.replaceChildren(...list.map((m) => h("button", { class: "mcell" + (m.status !== "ok" ? " " + m.status : ""), "aria-label": `${m.code}: ${STATUS_WORD[m.status]}`,
-      onclick: async () => { m.status = STATUS_NEXT[m.status] || "ok"; await db.put("markers", m); draw(); } },
+      onclick: async () => { m.status = STATUS_NEXT[m.status] || "ok"; await save("markers", m); draw(); } },
       dab(m), h("span", { class: "code", style: { fontSize: "14px" } }, m.code),
       h("span", { class: "meta", style: { fontSize: "11px" } }, m.status === "ok" ? (m.flags.includes("metallic") ? "металлик" : " ") : STATUS_WORD[m.status]))));
   };
@@ -780,22 +788,28 @@ async function keepUpdated() {
   });
 }
 
-function announceVersion() {
+/** @param {number} lost  pictures that could not be read while the storage was being converted */
+function announceVersion(lost) {
   const last = localStorage.getItem("version");
   localStorage.setItem("version", String(VERSION));
-  if (last !== String(VERSION) && state.books.length) toast(`Маркерница обновилась: версия ${VERSION}`, 4000);
+  const news = [
+    last !== String(VERSION) && state.books.length ? `Маркерница обновилась: версия ${VERSION}` : "",
+    lost ? `Не удалось прочитать картинок: ${lost}. Добавь их заново, метки и маркеры на месте` : "",
+  ].filter(Boolean);
+  if (news.length) toast(news.join(". "), lost ? 9000 : 4000);
 }
 
 // ---------------------------------------------------------------- start
 async function start() {
-  await db.openDB();
+  const lost = await db.movePicturesOut();
+  await db.dropUnusedPictures();
   await loadAll();
   if (await syncLibrary()) await loadAll();
   if (new URLSearchParams(location.search).has("demo") && !state.projects.length) await loadDemo();
   await migrateOrphans();
   window.addEventListener("hashchange", route);
   route();
-  announceVersion();
+  announceVersion(lost);
   keepUpdated();
   state.persisted = await db.requestPersistence();
 }
@@ -807,7 +821,7 @@ async function loadDemo() {
     for (const p of demo.projects) {
       if (p.answerFile) {
         const res = await fetch(p.answerFile).catch(() => null);
-        if (res?.ok) { const blob = await res.blob(); p.answer = await downscale(blob, 2000); p.answerThumb = await downscale(blob, 360, 0.8); }
+        if (res?.ok) { const blob = await res.blob(); p.answer = await db.addPicture(await downscale(blob, 2000)); p.answerThumb = await addThumb(blob); }
         delete p.answerFile;
       }
       await db.put("projects", p);
@@ -816,6 +830,9 @@ async function loadDemo() {
     await loadAll();
   } catch { /* demo is optional */ }
 }
+
+// a failed action must say so: silence looks as if the app ignored the tap
+window.addEventListener("unhandledrejection", (ev) => toast("Не получилось: " + (ev.reason?.message || ev.reason), 6000));
 
 start().catch((err) => {
   app.replaceChildren(h("main", {}, h("p", { class: "empty-state" }, "Не получилось запустить: " + err.message)));

@@ -5,5 +5,8 @@
   "description": "Подбор акриловых маркеров под раскраски по номерам. Веб-приложение для экрана «Домой» на iPhone.",
   "scripts": {
     "test": "node tests/color.test.mjs && node tests/turn.test.mjs && node tests/shell.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

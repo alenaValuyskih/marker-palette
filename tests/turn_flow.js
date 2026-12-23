@@ -3,7 +3,7 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const db = await import("./js/store.js");
   const { decodeImage } = await import("./js/images.js");
-  const page = () => db.get("projects", "demo10");
+  const page = async () => { const p = await db.get("projects", "demo10"); for (const k of ["answer", "answerThumb", "result"]) p[k] = await db.getPicture(p[k]); return p; };
   const menu = (label) => { document.querySelector(".burger").click(); [...document.querySelectorAll(".menu button")].find((b) => b.textContent === label).click(); };
   const until = async (fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await wait(50); } throw new Error("timeout: " + fn); };
   /** Mean colour of a small patch around every mark, read from the stored picture. */

@@ -26,9 +26,12 @@
 ```
 npm test                                      # цветовая математика, подбор, целостность библиотеки, повороты
 python tools/serve.py                         # локальный запуск: http://127.0.0.1:8765/?demo=1
+node tests/storage.test.mjs                   # сохранение и перерисовка в движке Safari (WebKit) и в Edge; один раз: npm install, npx playwright install webkit
 node tests/touch.test.mjs <out> light|pinch|turn [port]   # разметка легенды настоящими касаниями (сервер запущен)
 node tools/shoot.mjs <out> <profile> tests/shots_v4_menus.json [port]   # скриншоты в эмуляции iPhone (Edge headless)
 ```
+
+Картинки лежат в базе отдельными записями и байтами, страницы и тома хранят только их номера (`js/store.js`). Класть в базу `Blob` нельзя: Safari теряет его файл при повторном сохранении записи, и все следующие сохранения падают. В Edge и Chrome этого не видно, поэтому перед выпуском нужна проверка в WebKit.
 
 ## Библиотека маркеров
 

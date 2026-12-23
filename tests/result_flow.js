@@ -4,7 +4,7 @@
   const until = async (fn) => { for (let i = 0; i < 100; i++) { if (await fn()) return; await wait(50); } throw new Error("timeout: " + fn); };
   const db = await import("./js/store.js");
   const { decodeImage, toJpeg } = await import("./js/images.js");
-  const page = () => db.get("projects", "demo10");
+  const page = async () => { const p = await db.get("projects", "demo10"); for (const k of ["answer", "answerThumb", "result"]) p[k] = await db.getPicture(p[k]); return p; };
   const size = async (blob) => { const { w, h } = await decodeImage(blob, Infinity); return [w, h]; };
   const btn = (root, text) => [...document.querySelectorAll(root + " button")].find((b) => b.textContent === text);
   const menu = (label) => { document.querySelector(".burger").click(); const b = btn(".menu", label); if (b) b.click(); return !!b; };

@@ -1,9 +1,13 @@
 // IndexedDB storage. Everything lives on the device; export/import gives a backup file.
 const DB_NAME = "marker-palette";
-const DB_VERSION = 2;
-const STORES = { kv: "key", sets: "id", markers: "id", books: "id", projects: "id", picks: "id" };
-/** Picture fields per store: kept as Blobs on the device, as data URLs in a backup. */
-const BLOB_KEYS = {
+const DB_VERSION = 3;
+const STORES = { kv: "key", sets: "id", markers: "id", books: "id", projects: "id", picks: "id", pictures: "id" };
+/**
+ * Fields that hold the id of a picture, per store. The pictures themselves are separate records {id, type, bytes} that
+ * are never changed: a changed picture is a new record. They are bytes and not Blobs on purpose: Safari keeps a stored
+ * Blob in a file and drops that file when its record is saved again, after that nothing with this Blob can be saved.
+ */
+const PICTURE_KEYS = {
   books: ["cover", "coverThumb"],
   projects: ["image", "answer", "answerThumb", "result"],
 };
@@ -12,7 +16,7 @@ let dbPromise = null;
 
 export function openDB() {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
+  const opening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -20,44 +24,60 @@ export function openDB() {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => forget(opening);
+      db.onversionchange = () => { db.close(); forget(opening); };
+      resolve(db);
+    };
+    req.onerror = () => { forget(opening); reject(req.error); };
   });
-  return dbPromise;
+  dbPromise = opening;
+  return opening;
 }
 
-function wrap(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+/** The next request opens the database anew. */
+function forget(connection) {
+  if (dbPromise === connection) dbPromise = null;
 }
 
-async function store(name, mode = "readonly") {
-  const db = await openDB();
-  return db.transaction(name, mode).objectStore(name);
+/** iOS may cut the connection while the app is in the background; every request on it fails from then on. */
+const connectionLost = (err) => err?.name === "InvalidStateError" || /connection/i.test(err?.message || "");
+
+/**
+ * Run requests in one transaction: all of them are written or none. Resolves when it is complete, with the result of
+ * the request returned by job. A lost connection is opened again and the transaction repeated once.
+ * @param {string[]} names
+ * @param {"readonly"|"readwrite"} mode
+ * @param {(store:(name:string)=>IDBObjectStore)=>IDBRequest|void} job
+ */
+async function transact(names, mode, job) {
+  for (let attempt = 1; ; attempt++) {
+    const connection = openDB();
+    const db = await connection;
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(names, mode);
+        let req = null;
+        tx.oncomplete = () => resolve(req?.result);
+        tx.onabort = () => reject(tx.error || new Error("запись в базу прервана"));
+        try { req = job((name) => tx.objectStore(name)); } catch (err) { reject(err); tx.abort(); }
+      });
+    } catch (err) {
+      if (attempt > 1 || !connectionLost(err)) throw err;
+      db.close();
+      forget(connection);
+    }
+  }
 }
 
-export const getAll = async (name) => wrap((await store(name)).getAll());
-export const get = async (name, key) => wrap((await store(name)).get(key));
-export const put = async (name, value) => wrap((await store(name, "readwrite")).put(value));
-export const del = async (name, key) => wrap((await store(name, "readwrite")).delete(key));
+export const getAll = (name) => transact([name], "readonly", (store) => store(name).getAll());
+export const get = (name, key) => transact([name], "readonly", (store) => store(name).get(key));
+export const put = (name, value) => transact([name], "readwrite", (store) => store(name).put(value));
+export const del = (name, key) => transact([name], "readwrite", (store) => store(name).delete(key));
 
 /** Write many records in one transaction. */
-export async function putMany(name, values) {
-  const db = await openDB();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction(name, "readwrite");
-    const os = tx.objectStore(name);
-    for (const v of values) os.put(v);
-    tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function clearStore(name) {
-  return wrap((await store(name, "readwrite")).clear());
-}
+export const putMany = (name, values) => transact([name], "readwrite", (store) => { for (const v of values) store(name).put(v); });
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -88,63 +108,110 @@ export async function requestPersistence() {
   } catch { return false; }
 }
 
-const blobToDataURL = (blob) => new Promise((resolve, reject) => {
+// ---------------------------------------------------------------- pictures
+const packPicture = async (blob) => ({ id: uid(), type: blob.type || "image/jpeg", bytes: await blob.arrayBuffer() });
+
+/** Store a picture. Returns its id for a page or a volume. */
+export async function addPicture(blob) {
+  const pic = await packPicture(blob);
+  await put("pictures", pic);
+  return pic.id;
+}
+
+/** Stored picture as a Blob, null when there is none. */
+export async function getPicture(id) {
+  const pic = id ? await get("pictures", id) : null;
+  return pic ? new Blob([pic.bytes], { type: pic.type }) : null;
+}
+
+/** Ids of the pictures that the given volumes and pages show. */
+function usedPictures(records) {
+  const used = new Set();
+  for (const [name, keys] of Object.entries(PICTURE_KEYS)) for (const rec of records[name]) for (const k of keys) if (rec[k]) used.add(rec[k]);
+  return used;
+}
+
+/** Delete replaced pictures and those of deleted pages. Only at the start, while nothing is being added. */
+export async function dropUnusedPictures() {
+  const [books, projects, ids] = await Promise.all([getAll("books"), getAll("projects"),
+    transact(["pictures"], "readonly", (store) => store("pictures").getAllKeys())]);
+  const used = usedPictures({ books, projects });
+  const unused = ids.filter((id) => !used.has(id));
+  if (unused.length) await transact(["pictures"], "readwrite", (store) => { for (const id of unused) store("pictures").delete(id); });
+}
+
+/**
+ * Up to version 6 pictures were Blobs inside pages and volumes. Move them out; one that Safari has already lost is
+ * taken off its page, everything else of the page stays.
+ * @returns {Promise<number>} how many pictures were lost (previews not counted)
+ */
+export async function movePicturesOut() {
+  const pictures = [], changed = { books: [], projects: [] };
+  let lost = 0;
+  // everything is read before the first write: a write is what makes Safari drop the files
+  for (const [name, keys] of Object.entries(PICTURE_KEYS)) {
+    for (const rec of await getAll(name)) {
+      const old = keys.filter((k) => rec[k] instanceof Blob);
+      for (const k of old) {
+        const pic = await packPicture(rec[k]).catch(() => null);
+        if (pic) pictures.push(pic); else if (!k.endsWith("Thumb")) lost++;
+        rec[k] = pic?.id ?? null;
+      }
+      if (old.length) changed[name].push(rec);
+    }
+  }
+  if (changed.books.length || changed.projects.length) {
+    await transact(["pictures", "books", "projects"], "readwrite", (store) => {
+      for (const pic of pictures) store("pictures").put(pic);
+      for (const name of ["books", "projects"]) for (const rec of changed[name]) store(name).put(rec);
+    });
+  }
+  return lost;
+}
+
+// ---------------------------------------------------------------- backup
+const toDataURL = ({ type, bytes }) => new Promise((resolve, reject) => {
   const r = new FileReader();
   r.onload = () => resolve(r.result);
   r.onerror = () => reject(r.error);
-  r.readAsDataURL(blob);
+  r.readAsDataURL(new Blob([bytes], { type }));
 });
 
-async function dataURLToBlob(url) {
+function fromDataURL(url, id = uid()) {
   const [head, b64] = url.split(",");
-  const mime = /data:([^;]+)/.exec(head)?.[1] || "image/jpeg";
   const bin = atob(b64);
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return new Blob([arr], { type: mime });
+  return { id, type: /data:([^;]+)/.exec(head)?.[1] || "image/jpeg", bytes: arr.buffer };
 }
 
-/** Copies of a store's records with their pictures turned into data URLs. */
-async function packPictures(name, records) {
-  const out = [];
-  for (const rec of records) {
-    const copy = { ...rec };
-    for (const k of BLOB_KEYS[name]) if (rec[k] instanceof Blob) copy[k] = await blobToDataURL(rec[k]);
-    out.push(copy);
-  }
-  return out;
-}
-
-/** The reverse of packPictures. */
-async function unpackPictures(name, records) {
-  const out = [];
-  for (const rec of records) {
-    const copy = { ...rec };
-    for (const k of BLOB_KEYS[name]) if (typeof rec[k] === "string" && rec[k].startsWith("data:")) copy[k] = await dataURLToBlob(rec[k]);
-    out.push(copy);
-  }
-  return out;
-}
-
-/** Full backup as a plain object (pictures embedded as data URLs). */
+/** Full backup as a plain object: pictures are data URLs. */
 export async function exportAll() {
-  const [sets, markers, books, projects, picks] = await Promise.all(["sets", "markers", "books", "projects", "picks"].map(getAll));
+  const [sets, markers, books, projects, picks, pictures] = await Promise.all(["sets", "markers", "books", "projects", "picks", "pictures"].map(getAll));
+  const used = usedPictures({ books, projects });
   return {
-    app: "marker-palette", format: 2, exported: new Date().toISOString(), sets, markers,
-    books: await packPictures("books", books), projects: await packPictures("projects", projects), picks,
+    app: "marker-palette", format: 3, exported: new Date().toISOString(), sets, markers, books, projects, picks,
+    pictures: await Promise.all(pictures.filter((p) => used.has(p.id)).map(async (p) => ({ id: p.id, data: await toDataURL(p) }))),
   };
 }
 
-/** Restore a backup, replacing everything on the device. */
+/** Restore a backup, replacing everything on the device. A damaged backup fails before anything is erased. */
 export async function importAll(data) {
   if (data?.app !== "marker-palette") throw new Error("Это не резервная копия «Маркерницы»");
-  // decode the pictures first: a damaged backup must fail before anything on the device is erased
-  const books = await unpackPictures("books", data.books || []);
-  const projects = await unpackPictures("projects", data.projects || []);
-  for (const name of ["sets", "markers", "books", "projects", "picks"]) await clearStore(name);
-  await putMany("sets", data.sets || []);
-  await putMany("markers", data.markers || []);
-  await putMany("books", books);
-  await putMany("projects", projects);
-  await putMany("picks", data.picks || []);
+  const pictures = (data.pictures || []).map((p) => fromDataURL(p.data, p.id));
+  // up to format 2 the pictures were inside the pages and volumes
+  const unpack = (name) => (data[name] || []).map((rec) => {
+    const copy = { ...rec };
+    for (const k of PICTURE_KEYS[name]) {
+      if (!String(rec[k] || "").startsWith("data:")) continue;
+      const pic = fromDataURL(rec[k]);
+      pictures.push(pic);
+      copy[k] = pic.id;
+    }
+    return copy;
+  });
+  const records = { sets: data.sets || [], markers: data.markers || [], books: unpack("books"), projects: unpack("projects"), picks: data.picks || [], pictures };
+  await transact(Object.keys(records), "readwrite", (store) => {
+    for (const [name, list] of Object.entries(records)) { store(name).clear(); for (const rec of list) store(name).put(rec); }
+  });
 }

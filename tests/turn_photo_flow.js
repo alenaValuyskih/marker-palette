@@ -19,18 +19,18 @@
   window.__mpDebug.tapImage(20, 20); window.__mpDebug.tapImage(200, 200); window.__mpDebug.finish();
   await until(async () => (await db.get("projects", "demo12")).image);
   const p = await db.get("projects", "demo12");
-  out.photo = { size: await size(p.image), marks: p.entries.length, pos: p.entries[0].pos.map(Math.round), source: p.legendSource };
+  out.photo = { size: await size(await db.getPicture(p.image)), marks: p.entries.length, pos: p.entries[0].pos.map(Math.round), source: p.legendSource };
 
   location.hash = "#/b/book1"; await wait(500);
   document.querySelector(".cover").click();
   await until(async () => (await db.get("books", "book1")).cover);
   await wait(300);
-  const before = await size((await db.get("books", "book1")).cover);
+  const before = await size(await db.getPicture((await db.get("books", "book1")).cover));
   document.querySelector(".cover").click(); await wait(200);
   [...document.querySelectorAll(".sheet button")].find((b) => b.textContent === "Повернуть обложку").click();
   await wait(900);
   const b = await db.get("books", "book1");
   const img = document.querySelector(".cover-full");
-  out.cover = { before, after: await size(b.cover), thumb: await size(b.coverThumb), shown: [img.naturalWidth, img.naturalHeight], sheetOpen: !!document.querySelector(".sheet") };
+  out.cover = { before, after: await size(await db.getPicture(b.cover)), thumb: await size(await db.getPicture(b.coverThumb)), shown: [img.naturalWidth, img.naturalHeight], sheetOpen: !!document.querySelector(".sheet") };
   return JSON.stringify(out);
 })()
